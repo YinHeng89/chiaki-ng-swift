@@ -83,6 +83,8 @@ struct GameInputLane {
     static let stickThreshold = 8000
     /// The axis indices of the right stick.
     static let rightStick: Set<Int> = [2, 3]
+    /// The right stick press, which clicks under the emulated finger while the touch button is held.
+    static let rightStickPress: Int32 = 8
 
     /// The lane's current configuration; replace it with `update(_:)`.
     private(set) var assignment: Assignment
@@ -238,6 +240,12 @@ struct GameInputLane {
         }
         if let shortcut = shortcut(code, down: down) {
             return shortcut
+        }
+        // A stick press while the touch button is held clicks under the finger, before it can hold the gyro or
+        // reach the console; one held from before stays theirs
+        if code == Self.rightStickPress, assignment.touchButton != nil,
+           touch.pressStick(down: down, at: now) {
+            return Outcome(changed: true)
         }
         if let held = pressHoldButton(code, down: down, at: now) {
             return held

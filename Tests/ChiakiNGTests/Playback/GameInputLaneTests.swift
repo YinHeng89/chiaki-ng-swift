@@ -209,6 +209,7 @@ private func xbox(touchButton: Int32?) -> GameInputLane {
     _ = subject.apply(pressed(4, true, at: 0))
     #expect(subject.state().buttons & touchpad == 0)
     _ = subject.apply(pressed(4, false, at: 1_000))
+    _ = subject.tick(at: 1_000)
     #expect(subject.state().buttons & touchpad == touchpad)
     let cleared = subject.tick(at: 1_000 + TouchButton.clickMicroseconds)
     #expect(cleared)
@@ -411,6 +412,35 @@ private let rightStickButton = PlayStationControl.rightStickButton.bit ?? 0
     #expect(subject.state().buttons & cross == cross)
     #expect(subject.state().leftX > 0)
     #expect(subject.state().rightX > 0)
+}
+
+@Test func theStickPressClicksUnderTheFingerInsteadOfHoldingTheGyro() throws {
+    let preset = InputPreset.standard.withoutTouchpad.withoutGyro
+    var subject = GameInputLane(GameInputLane.Assignment(
+        device: 1, name: "Xbox", preset: preset, preferences: ControllerPreferences(), chord: nil,
+        ownsMicrophone: false, blocksStreamMenuChord: false, family: .xbox, touchButton: 4, gyroButton: 8,
+        gyroTapTarget: .rightStickButton, stickGyroMode: .whileHeld
+    ))
+    _ = subject.setLive(true)
+    _ = subject.apply(pressed(4, true, at: 0))
+    _ = subject.apply(axis(3, 32000, at: 100))
+    _ = subject.apply(pressed(8, true, at: 200))
+    _ = subject.tick(at: 200)
+    let clicked = subject.state()
+    #expect(clicked.buttons & touchpad == touchpad)
+    #expect(clicked.buttons & rightStickButton == 0)
+    #expect(try #require(clicked.touches.first).y > TouchpadSurface.ps5.point(
+        normalizedX: 0.5,
+        normalizedY: 0.5
+    ).y)
+    _ = subject.apply(pressed(8, false, at: 200 + TouchButton.clickMicroseconds))
+    let ended = subject.tick(at: 200 + TouchButton.clickMicroseconds)
+    #expect(ended)
+    #expect(subject.state().buttons & touchpad == 0)
+    #expect(subject.state().touches.first != nil)
+    _ = subject.apply(pressed(4, false, at: 500_000))
+    #expect(subject.state().buttons & touchpad == 0)
+    #expect(subject.state().buttons & rightStickButton == 0)
 }
 
 private let resting = ControllerTouchSlots(first: ControllerTouch(id: 1, x: 300, y: 400))
