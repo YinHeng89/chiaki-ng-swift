@@ -530,7 +530,7 @@ extension MenuFocusTests {
         harness.perform([.down], in: window)
         await harness.pause(200)
         #expect(store.picture.isEditable)
-        #expect(!store.picture.draft.fullScreenStreams)
+        #expect(store.picture.draft.fullScreenStreams)
         var previous = window.firstResponder
         for _ in 0..<20 {
             await harness.send(.down)
@@ -543,7 +543,7 @@ extension MenuFocusTests {
         let toggle = window.firstResponder
         await harness.send(.confirm)
         await harness.pause(150)
-        #expect(store.picture.draft.fullScreenStreams)
+        #expect(!store.picture.draft.fullScreenStreams)
         #expect(store.picture.draft.adjustments.isNeutral)
         await harness.send(.up)
         #expect(window.firstResponder !== toggle)

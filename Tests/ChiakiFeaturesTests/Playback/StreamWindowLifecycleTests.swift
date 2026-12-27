@@ -3,15 +3,15 @@ import ChiakiModels
 import Foundation
 import Testing
 
-@Test func savedPictureSettingsWithoutTheFullScreenFieldStayWindowed() throws {
+@Test func savedPictureSettingsWithoutTheFullScreenFieldOpenFullScreen() throws {
     let saved = try JSONEncoder().encode(PictureSettings())
     var object = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
-    #expect(object["fullScreenStreams"] as? Bool == false)
+    #expect(object["fullScreenStreams"] as? Bool == true)
     object.removeValue(forKey: "fullScreenStreams")
     let legacy = try JSONSerialization.data(withJSONObject: object)
-    #expect(try !JSONDecoder().decode(PictureSettings.self, from: legacy).fullScreenStreams)
-    var fullScreen = PictureSettings()
-    fullScreen.fullScreenStreams = true
-    let decoded = try JSONDecoder().decode(PictureSettings.self, from: JSONEncoder().encode(fullScreen))
-    #expect(decoded.fullScreenStreams)
+    #expect(try JSONDecoder().decode(PictureSettings.self, from: legacy).fullScreenStreams)
+    var windowed = PictureSettings()
+    windowed.fullScreenStreams = false
+    let decoded = try JSONDecoder().decode(PictureSettings.self, from: JSONEncoder().encode(windowed))
+    #expect(!decoded.fullScreenStreams)
 }

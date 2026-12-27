@@ -99,8 +99,9 @@ public struct PictureSettings: Codable, Equatable, Sendable {
     /// Whether a debanding pass is applied.
     public var reduceBanding = true
 
-    /// Whether streams open full screen.
-    public var fullScreenStreams = false
+    /// Whether streams open full screen: on by default, since in a window macOS blends every frame with the
+    /// desktop, which adds one to two refreshes of delay and keeps V-Sync off from taking full effect.
+    public var fullScreenStreams = true
 
     /// Whether a Mac waits for the screen's refresh to show each frame. Off shows frames as they arrive,
     /// which is quicker but can tear; iPhone and iPad always wait.
@@ -164,7 +165,7 @@ public struct PictureSettings: Codable, Equatable, Sendable {
         videoFit = try values.decodeIfPresent(VideoFit.self, forKey: .videoFit) ?? .init()
         adjustments = try values.decodeIfPresent(PictureAdjustments.self, forKey: .adjustments) ?? .init()
         reduceBanding = try values.decodeIfPresent(Bool.self, forKey: .reduceBanding) ?? true
-        fullScreenStreams = try values.decodeIfPresent(Bool.self, forKey: .fullScreenStreams) ?? false
+        fullScreenStreams = try values.decodeIfPresent(Bool.self, forKey: .fullScreenStreams) ?? true
         vsync = try values.decodeIfPresent(Bool.self, forKey: .vsync) ?? false
         framePacing = try values.decodeIfPresent(Bool.self, forKey: .framePacing) ?? false
     }
