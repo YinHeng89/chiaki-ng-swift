@@ -21978,13 +21978,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PQ input with EDR active, compressing highlights above the screen for a default %(peak)@ nit peak"
+            "value" : "PQ input with EDR active: nothing above %(peak)@ nits measured, so highlights above the screen are compressed for that peak"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PQ 输入、EDR 已启用，正在压缩超出屏幕能力的高光，默认峰值亮度 %(peak)@ nit"
+            "value" : "PQ 输入、EDR 已启用：测得亮度未超过 %(peak)@ nit，因此按该峰值亮度压缩超出屏幕能力的高光"
           }
         }
       }
@@ -21995,13 +21995,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PQ input with EDR active, a default %(peak)@ nit peak fits the screen"
+            "value" : "PQ input with EDR active: nothing above %(peak)@ nits measured, so that peak is assumed and fits the screen"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PQ 输入、EDR 已启用，默认峰值亮度 %(peak)@ nit 未超出屏幕能力"
+            "value" : "PQ 输入、EDR 已启用：测得亮度未超过 %(peak)@ nit，因此假定该峰值亮度，未超出屏幕能力"
           }
         }
       }
@@ -22352,30 +22352,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MaxCLL"
+            "value" : "Stream MaxCLL"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MaxCLL"
-          }
-        }
-      }
-    },
-    "playback.diagnostics.legendNearPeak" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Near 1000 nits"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接近 1000 尼特"
+            "value" : "串流 MaxCLL"
           }
         }
       }
@@ -29290,13 +29273,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "HDR heatmap shows luminance bands. Highlight clipping isolates extended-range and near-clip pixels."
+            "value" : "HDR heatmap shows luminance bands. Highlight clipping marks pixels above SDR white and pixels brighter than the screen can show."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "HDR 热图显示亮度带。高光剪切可分离扩展范围与接近剪切的像素。"
+            "value" : "HDR 热力图显示亮度分段。高光裁切标出高于 SDR 白色的像素，以及超出屏幕显示能力的像素。"
           }
         }
       }
@@ -43933,6 +43916,126 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未绘制到画面"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.hdrMeasuredPeakFits" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PQ input with EDR active: tone mapping follows %(peak)@ nits, the brightest measured leaving out stray pixels, which fits the screen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PQ 输入、EDR 已启用：色调映射按测得的最高亮度 %(peak)@ nit（不计零星像素），未超出屏幕能力"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.hdrMeasuredPeakCompressed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PQ input with EDR active: compressing highlights above the screen for %(peak)@ nits, the brightest measured leaving out stray pixels"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PQ 输入、EDR 已启用：正在按测得的最高亮度 %(peak)@ nit（不计零星像素）压缩超出屏幕能力的高光"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.outputPeak" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output peak"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出峰值"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.maxOutput" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Highest output"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最高输出"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.outputValue" : {
+      "extractionState" : "manual",
+      "comment" : "An HDR output level: a multiple of SDR white, then its share of the screen's EDR headroom",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%(times)@× (%(share)@%%)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%(times)@ 倍（%(share)@%%）"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.markerInOut" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%(input)@ nits in, %(times)@× SDR white out"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入 %(input)@ nit，输出为 SDR 白色的 %(times)@ 倍"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.legendBeyondScreen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beyond the screen, above %(times)@× SDR white: compressed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超出屏幕能力（高于 SDR 白色的 %(times)@ 倍）：已压缩"
           }
         }
       }

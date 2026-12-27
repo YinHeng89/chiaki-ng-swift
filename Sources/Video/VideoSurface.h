@@ -59,6 +59,14 @@ typedef struct {
 @property(nonatomic) BOOL statisticsOverPicture;
 
 - (nullable instancetype)initWithShader:(NSString *)shader fsrcnnWeights:(NSData *)fsrcnnWeights;
+/// Forgets what the last stream measured, as its brightest, and the HDR metadata it stated, for a
+/// new stream.
+- (void)resetForNewStream;
+/// Notes HDR metadata the stream states, by its SEI messages or the decoder's attachments, as the
+/// payloads of the matching pixel buffer attachments; nil leaves what was stated. It holds for the
+/// stream until the stream states something else or a new one starts. Returns what it kept, as
+/// only what HDR can carry is: 1 for the mastering display, 2 for the content light level.
+- (NSUInteger)noteStreamMastering:(nullable NSData *)mastering light:(nullable NSData *)light;
 - (void)offer:(CVPixelBufferRef)surface generated:(BOOL)generated;
 /// Offers a frame, with when the decoded frame whose motion it is the first to show reached the
 /// player, or 0 for the frames after that one.

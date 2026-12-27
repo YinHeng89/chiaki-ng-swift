@@ -231,8 +231,14 @@ public struct RenderStatistics: Equatable, Sendable {
     public var bt2020 = false
     /// Whether the layer presents in HDR.
     public var layerHDR = false
-    /// Where tone mapping takes the content's peak from.
+    /// Where tone mapping takes the content's peak from, as a `ToneMapSource` raw value; 0 outside HDR.
     public var toneMapSource = 0
+    /// HDR metadata found in the stream: 1 its mastering display, 2 its content light level, as SEI messages;
+    /// 4 when the decoder attached it to the frames itself.
+    public var streamHDRMetadata = 0
+    /// The types of the SEI messages the stream carried before its pictures, such as 137 for the mastering
+    /// display and 144 for the content light level, to tell what it sends.
+    public var seiTypes: [Int] = []
     /// The content's peak brightness in nits.
     public var contentPeakNits = 0.0
     /// The HDR luminance in nits drawn at standard dynamic range white.
@@ -252,6 +258,10 @@ public struct RenderStatistics: Equatable, Sendable {
     public var displayMaximumFPS = 0
     /// The display's current EDR headroom.
     public var displayMaximumEDR = 0.0
+
+    /// The headroom tone mapping fills, where 1 is SDR white: all the screen shows now, or what a reference display
+    /// reproduces without tone mapping of its own.
+    public var toneMapHeadroom = 0.0
     /// The EDR headroom the display could reach, which can exceed ``displayMaximumEDR`` while macOS
     /// holds headroom back.
     public var displayPotentialEDR = 0.0
@@ -322,6 +332,22 @@ public struct StreamLightLevels: Equatable, Sendable {
 
     /// The brightest pixel of the window, in nits.
     public var maxCLL = 0.0
+
+    /// The brightest channel the picture sends to the screen in the last measured frame, after tone mapping, where 1 is
+    /// SDR white.
+    public var outputPeak = 0.0
+
+    /// The brightest channel the picture sends to the screen in the window, where 1 is SDR white.
+    public var maxOutput = 0.0
+
+    /// The luminance the picture sends to the screen at the brightness marker, where 1 is SDR white.
+    public var markerOutput = 0.0
+
+    /// The output peak of the last measured frame as a share of the headroom tone mapping filled for it, in percent.
+    public var outputShare = 0.0
+
+    /// The highest output peak of the window as a share of the headroom tone mapping filled for it, in percent.
+    public var maxOutputShare = 0.0
 
     /// The brightest frame average of the window, in nits.
     public var maxFALL = 0.0

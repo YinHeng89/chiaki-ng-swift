@@ -35,7 +35,18 @@ private func shown(_ text: LocalizedStringResource) -> String {
     mapped["displayMaximumEDR"] = 3.2
     mapped["toneMapSource"] = 2
     #expect(shown(report(mapped).hdrLongLabel)
-        == "PQ input with EDR active, compressing highlights above the screen for a default 1000 nit peak")
+        == "PQ input with EDR active: nothing above 1000 nits measured, so "
+        + "highlights above the screen are compressed for that peak")
+    mapped["toneMapSource"] = 3
+    mapped["contentPeakNits"] = 6900
+    #expect(shown(report(mapped).hdrLongLabel)
+        == "PQ input with EDR active: compressing highlights above the screen for "
+        + "6900 nits, the brightest measured leaving out stray pixels")
+    mapped["displayMaximumEDR"] = 8
+    mapped["contentPeakNits"] = 1500
+    #expect(shown(report(mapped).hdrLongLabel)
+        == "PQ input with EDR active: tone mapping follows 1500 nits, the brightest "
+        + "measured leaving out stray pixels, which fits the screen")
 }
 
 func diagnosticsReport(

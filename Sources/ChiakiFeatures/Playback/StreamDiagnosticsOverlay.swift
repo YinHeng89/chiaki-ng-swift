@@ -469,13 +469,21 @@ struct StreamVideoAnalysisLegend: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(mode.title)
-                    .font(.headline)
-                Spacer()
-                Text(report.hdrLongLabel)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(report.hdrTone.color)
+            // The HDR state beside the title when both fit on one line, or under it, wrapping, when not
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(mode.title)
+                        .font(.headline)
+                    Spacer()
+                    hdrState
+                        .fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(mode.title)
+                        .font(.headline)
+                    hdrState
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if mode == .hdrHeatmap {
                 LinearGradient(
@@ -499,7 +507,7 @@ struct StreamVideoAnalysisLegend: View {
                 if report.lightReadings {
                     HStack(alignment: .top, spacing: 18) {
                         if report.markerVisible {
-                            legendStat(report.markerTitle, value: report.nits(report.light.markerNits))
+                            legendStat(report.markerTitle, value: report.markerReading)
                         }
                         legendStat(.playbackDiagnosticsLegendPeak, value: report.nits(report.light.peakNits))
                         if report.lightMeasured {
@@ -507,6 +515,15 @@ struct StreamVideoAnalysisLegend: View {
                                 .playbackDiagnosticsLegendMaxCll,
                                 value: report.nits(report.light.maxCLL)
                             )
+                            if report.light.maxOutput > 0 {
+                                legendStat(
+                                    .playbackDiagnosticsMaxOutput,
+                                    value: report.output(
+                                        report.light.maxOutput,
+                                        share: report.light.maxOutputShare
+                                    )
+                                )
+                            }
                             legendStat(
                                 .playbackDiagnosticsLegendAboveSdrWhite,
                                 value: .verbatim(report.aboveWhite),
@@ -530,7 +547,7 @@ struct StreamVideoAnalysisLegend: View {
             } else {
                 HStack(spacing: 18) {
                     legendSwatch(.cyan, label: .playbackDiagnosticsLegendAboveReferenceWhite)
-                    legendSwatch(.purple, label: .playbackDiagnosticsLegendNearPeak)
+                    legendSwatch(.purple, label: report.beyondScreenLegend)
                 }
             }
             Text(report.colourDescription)
@@ -540,6 +557,12 @@ struct StreamVideoAnalysisLegend: View {
         .padding(14)
         .frame(maxWidth: Self.maximumWidth)
         .glassPanel(.medium)
+    }
+
+    private var hdrState: some View {
+        Text(report.hdrLongLabel)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(report.hdrTone.color)
     }
 
     private func legendStat(

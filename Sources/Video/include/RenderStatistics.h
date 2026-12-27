@@ -4,6 +4,8 @@ typedef NS_ENUM(NSInteger, CNToneMapSource) {
   CNToneMapSourceNone,
   CNToneMapSourceStream,
   CNToneMapSourceDefault,
+  /// The brightest the stream measured so far, above the assumed peak, as it sends no HDR metadata.
+  CNToneMapSourceMeasured,
 };
 
 typedef struct {
@@ -29,6 +31,11 @@ typedef struct {
   BOOL layerHDR;
   CNToneMapSource toneMapSource;
   double contentPeakNits;
+  /// HDR metadata found in the stream: 1 its mastering display, 2 its content light level, as SEI
+  /// messages; 4 when the decoder attached it to the frames itself.
+  NSUInteger streamHDRMetadata;
+  /// The types of the SEI messages the stream carried before its pictures, as bits.
+  uint64_t seiTypes[4];
   double referenceWhiteNits;
   double gpuMilliseconds;
   NSInteger presentationFrameRate;
@@ -50,6 +57,19 @@ typedef struct {
   double maxFALL;
   double sessionAbovePercent;
   double sessionNearWhitePercent;
+  /// What the picture sends to the screen, analysis colours aside, where 1 is SDR white: the
+  /// brightest channel of the last measured frame and of the window, and the luminance at the
+  /// brightness marker.
+  double outputPeak;
+  double maxOutput;
+  double markerOutput;
+  /// The output peaks of the last measured frame and the window as a share of the headroom tone
+  /// mapping filled for them, in percent.
+  double outputShare;
+  double maxOutputShare;
+  /// The headroom tone mapping fills, where 1 is SDR white: all the screen shows now, or what a
+  /// reference display reproduces.
+  double toneMapHeadroom;
   double markerNits;
   BOOL markerFollowsPointer;
   BOOL markerVisible;

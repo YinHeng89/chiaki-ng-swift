@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#import "AnnexBSample.h"
 #import "LightLevelWindow.hpp"
 #import "Owned.hpp"
 #import "PendingFrames.hpp"
@@ -55,6 +56,9 @@ struct ColourConfig {
 
 constexpr std::uint32_t lightLevelInterval = 6;
 constexpr double lightSampleBudget = 262144;
+/// The peak an HDR stream with no metadata is taken to reach before its brightness is measured, in
+/// nits.
+constexpr double assumedContentPeak = 1000;
 constexpr std::size_t lightBufferCount = 3;
 
 using MetalTexture = Owned<CVMetalTextureRef>;
@@ -236,6 +240,10 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   std::atomic<double> _lastDrawn;
   id _fullScreenEntered;
   id _fullScreenExited;
+  /// Observers for changes of the screen's parameters, which include its EDR headroom, and of the
+  /// window's screen.
+  id _screenParametersChanged;
+  id _windowScreenChanged;
   /// Set on the main thread whenever the view is laid out, which a change to or from full screen
   /// does.
   std::atomic<bool> _windowed;
@@ -280,6 +288,22 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   BOOL _layerHDR;
   CNToneMapSource _toneMapSource;
   double _contentPeakNits;
+  /// The brightest an HDR stream measured since it started, in nits, under _lock; 0 before the
+  /// first measurement. Tone mapping follows it when the stream sends no HDR metadata.
+  double _measuredPeakNits;
+  /// The brightest tone peak of each of the last half-second spans, under _lock: a level counts
+  /// toward the measured peak once it held in every one, about two seconds whatever the frame
+  /// rate, so damage carried from frame to frame until a loss recovers does not set it.
+  std::array<double, 4> _recentTonePeaks;
+  std::size_t _recentTonePeakCount;
+  double _tonePeakSpanStart;
+  double _tonePeakSpanTop;
+  /// Whether the frames are HDR, so their measured light counts toward the peak; under _lock.
+  BOOL _measuresPeak;
+  /// The HDR metadata the stream last stated, by its SEI messages or the decoder's attachments,
+  /// which holds until it states something else or a new stream starts; under _lock.
+  NSData *_streamMastering;
+  NSData *_streamLight;
   double _screenHeadroom;
   BOOL _usedFSRCNN;
   BOOL _fsrcnnAllowed;
@@ -309,6 +333,13 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   video::LightLevelWindow _light;
   std::array<id<MTLBuffer>, video::lightBufferCount> _lightBuffers;
   std::array<bool, video::lightBufferCount> _lightBufferBusy;
+  /// Which stream each light buffer measured, under _lock: counted up for a new stream and when the
+  /// frames turn HDR or SDR, so a measurement still on the GPU then does not count toward the next.
+  std::array<std::uint64_t, video::lightBufferCount> _lightGeneration;
+  std::uint64_t _streamGeneration;
+  /// The headroom tone mapping filled for each light buffer's frame, under _lock, so what reached
+  /// the screen is told as a share of what it could show then.
+  std::array<double, video::lightBufferCount> _lightHeadroom;
   std::size_t _lightBufferIndex;
 #if TARGET_OS_OSX
   NSTrackingArea *_markerTracking;
@@ -342,30 +373,70 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   _colourWidth = width;
   _colourHeight = height;
   _colourKnown = YES;
-  [self applyToneMappingFor:surface pq:_colourPQ];
 }
 
-- (void)applyToneMappingFor:(CVPixelBufferRef)surface pq:(BOOL)pq {
+- (void)applyToneMappingFor:(BOOL)pq {
   if (!pq) {
     if (_toneMapSource != CNToneMapSourceNone) {
       [self noteToneMapSource:CNToneMapSourceNone peak:0];
     }
     return;
   }
-  NSData *mastering = CFBridgingRelease(
-      CVBufferCopyAttachment(surface, kCVImageBufferMasteringDisplayColorVolumeKey, nullptr));
-  NSData *light = CFBridgingRelease(
-      CVBufferCopyAttachment(surface, kCVImageBufferContentLightLevelInfoKey, nullptr));
-  CNToneMapSource source =
-      mastering.length > 0 || light.length > 0 ? CNToneMapSourceStream : CNToneMapSourceDefault;
-  [self noteToneMapSource:source peak:[self contentPeakFromMastering:mastering light:light]];
+  double stated = 0;
+  double measured = 0;
+  {
+    // What the stream stated, by its SEI messages or the decoder's attachments, which the player
+    // hands on for the stream's own frames
+    const std::lock_guard lock(_lock);
+    stated = [self contentPeakFromMastering:_streamMastering light:_streamLight];
+    measured = _measuredPeakNits;
+  }
+  if (stated > 0) {
+    [self noteToneMapSource:CNToneMapSourceStream peak:stated];
+    return;
+  }
+  // Without metadata the picture is as bright as the game and the console's HDR settings make it.
+  // A common peak is assumed, raised to the brightest measured once something brighter shows; it
+  // only rises while the stream lasts, so the picture does not pump
+  if (measured > video::assumedContentPeak) {
+    [self noteToneMapSource:CNToneMapSourceMeasured peak:measured];
+  } else {
+    [self noteToneMapSource:CNToneMapSourceDefault peak:video::assumedContentPeak];
+  }
 }
 
+- (NSUInteger)noteStreamMastering:(nullable NSData *)mastering light:(nullable NSData *)light {
+  const std::lock_guard lock(_lock);
+  return [self keepStreamMastering:mastering light:light];
+}
+
+/// Keeps HDR metadata the stream stated, by its SEI messages or the decoder's attachments, when
+/// it is what HDR can carry; under _lock. Nothing else takes back what was stated.
+- (NSUInteger)keepStreamMastering:(nullable NSData *)mastering light:(nullable NSData *)light {
+  NSUInteger kept = 0;
+  if (CNHDRMasteringPlausible(mastering)) {
+    _streamMastering = mastering;
+    kept |= 1;
+  }
+  if (CNHDRLightPlausible(light)) {
+    _streamLight = light;
+    kept |= 2;
+  }
+  return kept;
+}
+
+/// Reads the headroom tone mapping fills: all of what the screen shows now, as values above it are
+/// clamped, or on a reference display what it reproduces without clamping or tone mapping of its
+/// own, which can be less.
 - (void)refreshScreenHeadroom {
   dispatch_async(dispatch_get_main_queue(), ^{
 #if TARGET_OS_OSX
     NSScreen *screen = self.window.screen ?: NSScreen.mainScreen;
+    const double reference = screen.maximumReferenceExtendedDynamicRangeColorComponentValue;
     double headroom = screen ? screen.maximumExtendedDynamicRangeColorComponentValue : 1;
+    if (reference > 0) {
+      headroom = std::min(headroom, reference);
+    }
 #else
     double headroom = self.window.screen ? self.window.screen.currentEDRHeadroom : 1;
 #endif
@@ -391,7 +462,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
       return peak / 10000.0;
     }
   }
-  return 1000;
+  return 0;
 }
 
 - (void)noteToneMapSource:(CNToneMapSource)source peak:(double)peak {
@@ -677,6 +748,17 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   return _marker;
 }
 
+- (void)resetForNewStream {
+  const std::lock_guard lock(_lock);
+  _streamGeneration++;
+  _measuredPeakNits = 0;
+  _recentTonePeakCount = 0;
+  _tonePeakSpanStart = 0;
+  _tonePeakSpanTop = 0;
+  _streamMastering = nil;
+  _streamLight = nil;
+}
+
 - (void)setMeasuresLight:(BOOL)measures {
   const std::lock_guard lock(_lock);
   if (measures && !_measuresLight) {
@@ -902,10 +984,30 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     _fullScreenEntered = nil;
     _fullScreenExited = nil;
   }
+  if (_screenParametersChanged) {
+    [centre removeObserver:_screenParametersChanged];
+    [centre removeObserver:_windowScreenChanged];
+    _screenParametersChanged = nil;
+    _windowScreenChanged = nil;
+  }
   if (!self.window) {
     return;
   }
   __weak CNVideoSurface *weakSelf = self;
+  // The headroom changes with brightness, other HDR content and the screen the window is on
+  void (^headroom)(NSNotification *) = ^(NSNotification *) {
+    [weakSelf refreshScreenHeadroom];
+  };
+  _screenParametersChanged =
+      [centre addObserverForName:NSApplicationDidChangeScreenParametersNotification
+                          object:nil
+                           queue:NSOperationQueue.mainQueue
+                      usingBlock:headroom];
+  _windowScreenChanged = [centre addObserverForName:NSWindowDidChangeScreenNotification
+                                             object:self.window
+                                              queue:NSOperationQueue.mainQueue
+                                         usingBlock:headroom];
+  [self refreshScreenHeadroom];
   void (^note)(NSNotification *) = ^(NSNotification *) {
     [weakSelf noteWindowed];
   };
@@ -1020,6 +1122,8 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
       return std::nullopt;
     }
     _lightBufferBusy[slot] = true;
+    _lightGeneration[slot] = _streamGeneration;
+    _lightHeadroom[slot] = config.headroom;
     _lightBufferIndex++;
   }
   if (!_lightBuffers[slot]) {
@@ -1402,6 +1506,8 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     return;
   }
   [self readColourOf:surface pixel:pixel];
+  // Every frame, as metadata can come with a later frame and the measured peak rises
+  [self applyToneMappingFor:_colourPQ];
   BOOL bt2020 = _colourBT2020;
   BOOL pq = _colourPQ;
   if (_layerHDR != pq) {
@@ -1409,6 +1515,12 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     {
       const std::lock_guard lock(_lock);
       _light.reset(CFAbsoluteTimeGetCurrent());
+      _measuredPeakNits = 0;
+      _recentTonePeakCount = 0;
+      _tonePeakSpanStart = 0;
+      _tonePeakSpanTop = 0;
+      _measuresPeak = pq;
+      _streamGeneration++;
     }
     CAMetalLayer *metal = _metal;
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -1427,7 +1539,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     diagnosticMode = _videoDiagnosticMode;
     adjustment = _pictureAdjustment;
     frame = _frameCounter++;
-    headroom = _screenHeadroom * 0.95;
+    headroom = _screenHeadroom;
     contentPeak = _contentPeakNits / adjustment.hdrReferenceWhite;
     if (_markerShown || _markerFollowsPointer) {
       marker = _marker;
@@ -1436,7 +1548,8 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     }
     measuresLight = _measuresLight;
   }
-  if (pq && frame % 30 == 0) {
+  // Besides the notifications, as not every change of brightness posts one
+  if (pq && frame % 10 == 0) {
     [self refreshScreenHeadroom];
   }
   BOOL toneMap = pq;
@@ -1513,7 +1626,8 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     [encoder endEncoding];
   }
   std::optional<std::size_t> lightSlot;
-  if (measuresLight && frame % video::lightLevelInterval == 0) {
+  // HDR streams are always measured, for the peak tone mapping follows without metadata
+  if ((measuresLight || pq) && frame % video::lightLevelInterval == 0) {
     lightSlot = [self encodeLightLevelsFromLuma:yt chroma:uvt config:config command:command];
   }
 #if CN_METALFX
@@ -1524,7 +1638,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     _spatialScaler.outputTexture = finalOutput;
     [_spatialScaler encodeToCommandBuffer:command];
     if (toneMap) {
-      float limit = static_cast<float>(headroom / 0.95);
+      float limit = static_cast<float>(headroom);
       id<MTLComputeCommandEncoder> clamp = [command computeCommandEncoder];
       [clamp setComputePipelineState:_clampPipeline];
       [clamp setTexture:finalOutput atIndex:0];
@@ -1598,7 +1712,29 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     _gpuMilliseconds = _gpuMilliseconds == 0 ? elapsed : _gpuMilliseconds * 0.9 + elapsed * 0.1;
   }
   if (lightSlot) {
-    _light.note(*static_cast<const video::LightSample *>(_lightBuffers[*lightSlot].contents));
+    const auto &sample =
+        *static_cast<const video::LightSample *>(_lightBuffers[*lightSlot].contents);
+    if (_measuresLight) {
+      _light.note(sample, _lightHeadroom[*lightSlot]);
+    }
+    if (_measuresPeak && sample.samples > 0 && _lightGeneration[*lightSlot] == _streamGeneration) {
+      const double now = CACurrentMediaTime();
+      if (_tonePeakSpanStart == 0) {
+        _tonePeakSpanStart = now;
+      } else if (now - _tonePeakSpanStart >= 0.5) {
+        _recentTonePeaks[_recentTonePeakCount % _recentTonePeaks.size()] = _tonePeakSpanTop;
+        _recentTonePeakCount++;
+        _tonePeakSpanStart = now;
+        _tonePeakSpanTop = 0;
+        if (_recentTonePeakCount >= _recentTonePeaks.size()) {
+          _measuredPeakNits =
+              std::max(_measuredPeakNits,
+                       *std::min_element(_recentTonePeaks.begin(), _recentTonePeaks.end()));
+        }
+      }
+      _tonePeakSpanTop =
+          std::max(_tonePeakSpanTop, static_cast<double>(std::bit_cast<float>(sample.tonePeak)));
+    }
   }
   if (useFSRCNN && finished.GPUEndTime > finished.GPUStartTime &&
       finished.GPUEndTime - finished.GPUStartTime > 0.008) {
@@ -1646,6 +1782,12 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     result.sessionAbovePercent = _light.sessionAbove();
     result.sessionNearWhitePercent = _light.sessionNearWhite();
     result.markerNits = _light.marker();
+    result.outputPeak = _light.outputPeak();
+    result.maxOutput = _light.maxOutput();
+    result.outputShare = _light.outputShare();
+    result.maxOutputShare = _light.maxOutputShare();
+    result.toneMapHeadroom = _screenHeadroom;
+    result.markerOutput = _light.outputMarker();
     result.markerFollowsPointer = _markerFollowsPointer;
     result.markerVisible = _markerShown || _markerFollowsPointer;
     const video::PresentTimingSummary timing = _presentTiming.summary();

@@ -157,6 +157,47 @@ public struct StreamHealthWindow {
                 + "milliseconds higher than without them)"
     }
 
+    /// Where tone mapping took an HDR stream's peak from, and what HDR metadata the stream carried, or nothing
+    /// outside HDR.
+    private func hdrPeak(_ stats: RenderStatistics) -> String {
+        guard stats.perceptualQuantizer, let source = ToneMapSource(rawValue: stats.toneMapSource) else {
+            return ""
+        }
+        let peak = Int(stats.contentPeakNits.rounded())
+        var found: [String] = []
+        if stats.streamHDRMetadata & 1 != 0 {
+            found.append("mastering display")
+        }
+        if stats.streamHDRMetadata & 2 != 0 {
+            found.append("content light level")
+        }
+        // Where it came from: the SEI messages the app reads, and what the decoder attached
+        var sources: [String] = []
+        if !found.isEmpty {
+            sources.append("read from its SEI messages")
+        }
+        if stats.streamHDRMetadata & 4 != 0 {
+            sources.append("attached by the decoder")
+        }
+        let types = stats.seiTypes.isEmpty
+            ? "no SEI messages"
+            : "SEI message types " + stats.seiTypes.map(String.init).joined(separator: ", ")
+        let kinds = found.isEmpty
+            ? ""
+            : ": " + found.joined(separator: " and ")
+        let metadata = sources.isEmpty
+            ? "no HDR metadata in the stream, \(types)"
+            : "HDR metadata in the stream\(kinds), " + sources.joined(separator: " and ")
+        switch source {
+        case .stream:
+            return "; HDR peak \(peak) nits from the stream (\(metadata))"
+        case .measured:
+            return "; HDR peak \(peak) nits, the brightest measured leaving out stray pixels (\(metadata))"
+        case .assumed:
+            return "; HDR peak \(peak) nits assumed, as nothing brighter was measured (\(metadata))"
+        }
+    }
+
     /// How long interpolations took in the last window, or nothing when none ran.
     private func interpolationTime(_ growth: [KeyPath<RenderStatistics, Int>: Int]) -> String {
         let processed = growth[\.frameGenerationProcessed] ?? 0
@@ -232,6 +273,7 @@ public struct StreamHealthWindow {
             + "gap \(stats.deliveryLongestGapMicroseconds / 1000) ms; "
             + "rumble updates \(rumbleUpdates); \(inputDelaySummary); \(controller)"
         message += frameGeneration(stats, growth: growth)
+        message += hdrPeak(stats)
         if stats.presentTiming.sequence != reportedTiming {
             reportedTiming = stats.presentTiming.sequence
             message += "; " + stats.presentTiming.summary

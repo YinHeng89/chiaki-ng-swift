@@ -324,3 +324,36 @@ import Testing
     #expect(message.contains("frames shown on arrival at the next refresh (in a window"))
     #expect(!message.contains("statistics over the picture"))
 }
+
+@Test func streamHealthSaysWhereTheHDRPeakComesFrom() {
+    var window = StreamHealthWindow()
+    var stats = RenderStatistics()
+    stats.toneMapSource = ToneMapSource.measured.rawValue
+    stats.contentPeakNits = 6900
+    #expect(!window.report(stats, controller: "pad", at: 5).message.contains("HDR peak"))
+    stats.perceptualQuantizer = true
+    #expect(window.report(stats, controller: "pad", at: 10).message.contains(
+        "HDR peak 6900 nits, the brightest measured leaving out stray pixels (no HDR metadata in the stream, no "
+            + "SEI messages)"
+    ))
+    stats.seiTypes = [1, 5]
+    #expect(window.report(stats, controller: "pad", at: 12).message.contains(
+        "(no HDR metadata in the stream, SEI message types 1, 5)"
+    ))
+    stats.toneMapSource = ToneMapSource.stream.rawValue
+    stats.contentPeakNits = 1000
+    stats.streamHDRMetadata = 1 | 2
+    #expect(window.report(stats, controller: "pad", at: 15).message.contains(
+        "HDR peak 1000 nits from the stream (HDR metadata in the stream: mastering display and content light "
+            + "level, read from its SEI messages)"
+    ))
+    // Metadata only the decoder attached is metadata too
+    stats.streamHDRMetadata = 4
+    #expect(window.report(stats, controller: "pad", at: 18).message.contains(
+        "HDR peak 1000 nits from the stream (HDR metadata in the stream, attached by the decoder)"
+    ))
+    stats.streamHDRMetadata = 1 | 4
+    #expect(window.report(stats, controller: "pad", at: 21).message.contains(
+        "(HDR metadata in the stream: mastering display, read from its SEI messages and attached by the decoder)"
+    ))
+}

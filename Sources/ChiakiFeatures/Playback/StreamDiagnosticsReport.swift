@@ -147,8 +147,6 @@ struct StreamDiagnosticsReport: Equatable {
 
     /// Placeholder shown when a value is not available.
     static let unavailable = "–"
-    /// Fraction of the display's EDR headroom content may use before highlights are compressed.
-    static let headroomTarget = 0.95
 
     /// Latest telemetry the report describes.
     let telemetry: StreamTelemetry
@@ -965,15 +963,18 @@ extension StreamDiagnosticsReport {
             return .playbackDiagnosticsHdrActive
         }
         let peak = String(Int(stats.contentPeakNits.rounded()))
-        let streamPeak = stats.toneMapSource == 1
-        switch (compressesHighlights, streamPeak) {
-        case (false, true):
+        switch (ToneMapSource(rawValue: stats.toneMapSource) ?? .assumed, compressesHighlights) {
+        case (.stream, false):
             return .playbackDiagnosticsHdrStreamPeakFits(peak: peak)
-        case (false, false):
-            return .playbackDiagnosticsHdrDefaultPeakFits(peak: peak)
-        case (true, true):
+        case (.stream, true):
             return .playbackDiagnosticsHdrStreamPeakCompressed(peak: peak)
-        case (true, false):
+        case (.measured, false):
+            return .playbackDiagnosticsHdrMeasuredPeakFits(peak: peak)
+        case (.measured, true):
+            return .playbackDiagnosticsHdrMeasuredPeakCompressed(peak: peak)
+        case (.assumed, false):
+            return .playbackDiagnosticsHdrDefaultPeakFits(peak: peak)
+        case (.assumed, true):
             return .playbackDiagnosticsHdrDefaultPeakCompressed(peak: peak)
         }
     }
@@ -984,7 +985,7 @@ extension StreamDiagnosticsReport {
             ? stats.referenceWhiteNits
             : PictureAdjustments.referenceWhiteNits
         return stats.contentPeakNits / white
-            > stats.displayMaximumEDR * Self.headroomTarget
+            > toneMapHeadroom
     }
 
     /// Bit depth and colour gamut of the video.

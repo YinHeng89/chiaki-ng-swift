@@ -80,9 +80,69 @@ int main(void) {
     CMVideoDimensions dimensions = CMVideoFormatDescriptionGetDimensions(withExtras);
     assert(dimensions.width == 1920 && dimensions.height == 1080);
     CFRelease(withExtras);
+    // An HEVC prefix SEI with a mastering display and a content light level message, then a slice.
+    // The light level's 0x00 0x00 0x03 0x01 carries an emulation prevention byte, which is removed
+    const uint8_t hdr[] = {
+        0,    0,    0,    1,    0x4e, 0x01,  // prefix SEI
+        137,  24,   0x33, 0xc2, 0x86, 0xc4, 0x1d, 0x4c, 0x0b, 0xb8, 0x84, 0xd0, 0x3e,
+        0x80, 0x3d, 0x13, 0x40, 0x42, 0x00, 0x98, 0x96, 0x80, 0x00, 0x00, 0x00, 0x32,  // 1000 nits
+        144,  4,    0x01, 0x00, 0x00, 0x03, 0x01,  // MaxCLL 256, MaxFALL 1, with 0x03 inserted
+        0x80,                                      // trailing bits
+        0,    0,    1,    0x26, 0x01, 0xaf, 0x00,  // IDR slice
+        0,    0,    1,    0x4e, 0x01, 144,  4,    0x07, 0xd0, 0x01, 0x90, 0x80  // SEI after the
+                                                                                // picture
+    };
+    NSData *mastering = nil;
+    NSData *light = nil;
+    uint64_t seen[4] = {0};
+    CNReadAnnexBHDRMetadata(hdr, sizeof hdr, YES, &mastering, &light, seen);
+    // Both message types before the picture are seen, nothing else
+    assert(seen[0] == 0 && seen[1] == 0 && seen[3] == 0);
+    assert(seen[2] == ((UINT64_C(1) << (137 - 128)) | (UINT64_C(1) << (144 - 128))));
+    assert(mastering.length == 24);
+    const uint8_t *volume = mastering.bytes;
+    assert(volume[16] == 0x00 && volume[17] == 0x98 && volume[18] == 0x96 && volume[19] == 0x80);
+    const uint8_t expectedLight[] = {0x01, 0x00, 0x00, 0x01};
+    assert(light.length == 4 && memcmp(light.bytes, expectedLight, 4) == 0);
+    // Values HDR cannot carry, as from damaged bytes, are not taken for metadata: a mastering peak
+    // above 10000 nits, and a MaxCLL of 65000 nits
+    const uint8_t damaged[] = {
+        0,    0,    0,    1,    0x4e, 0x01, 137,  24,   0x33, 0xc2, 0x86, 0xc4, 0x1d, 0x4c, 0x0b,
+        0xb8, 0x84, 0xd0, 0x3e, 0x80, 0x3d, 0x13, 0x40, 0x42, 0x7f, 0xff, 0xff, 0xff, 0x00, 0x00,
+        0x00, 0x32, 144,  4,    0xfd, 0xe8, 0x01, 0x90, 0x80, 0,    0,    1,    0x26, 0x01, 0xaf};
+    NSData *damagedMastering = nil;
+    NSData *damagedLight = nil;
+    CNReadAnnexBHDRMetadata(damaged, sizeof damaged, YES, &damagedMastering, &damagedLight, NULL);
+    assert(damagedMastering == nil && damagedLight == nil);
+    // The same rules for metadata the decoder attaches: MaxCLL 0 is unknown and states nothing, 1
+    // nit is damage
+    const uint8_t unknownCLL[] = {0x00, 0x00, 0x01, 0x90};
+    const uint8_t tinyCLL[] = {0x00, 0x01, 0x00, 0x00};
+    const uint8_t brightCLL[] = {0x0f, 0xa0, 0x01, 0x90};
+    assert(!CNHDRLightPlausible([NSData dataWithBytes:unknownCLL length:4]));
+    assert(!CNHDRLightPlausible([NSData dataWithBytes:tinyCLL length:4]));
+    assert(CNHDRLightPlausible([NSData dataWithBytes:brightCLL length:4]));
+    assert(!CNHDRLightPlausible(nil) && !CNHDRMasteringPlausible(nil));
+    assert(CNHDRMasteringPlausible(mastering));
+    // A structure of pictures message, type 128 or 0x80 like the trailing bits, before the light
+    // level does not end the messages
+    const uint8_t afterPictures[] = {0,    0,    0,    1,    0x4e, 0x01, 128, 2, 0x11, 0x22, 144, 4,
+                                     0x07, 0xd0, 0x01, 0x90, 0x80, 0,    0,   1, 0x26, 0x01, 0xaf};
+    NSData *noMastering = nil;
+    NSData *laterLight = nil;
+    CNReadAnnexBHDRMetadata(afterPictures, sizeof afterPictures, YES, &noMastering, &laterLight,
+                            NULL);
+    const uint8_t expectedLater[] = {0x07, 0xd0, 0x01, 0x90};
+    assert(!noMastering && laterLight.length == 4 &&
+           memcmp(laterLight.bytes, expectedLater, 4) == 0);
+    // Not HEVC, or no SEI: left as they were
+    NSData *untouched = nil;
+    NSData *untouchedLight = nil;
+    CNReadAnnexBHDRMetadata(hdr, sizeof hdr, NO, &untouched, &untouchedLight, NULL);
+    assert(!untouched && !untouchedLight);
     CFRelease(format);
     puts("PASS: Annex-B payload pointer identity, mixed prefixes, owner lifetime, malformed input, "
-         "AUD/SEI and "
-         "multi-slice access units");
+         "AUD/SEI, "
+         "multi-slice access units and HDR metadata SEI");
   }
 }

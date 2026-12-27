@@ -207,16 +207,32 @@ struct StreamDiagnosticsPanel: View {
             : 10
     }
 
+    /// The HDR state with the gamut beside it when both fit on one line, or under it, the state wrapping, when not.
     private var hdrLine: some View {
-        HStack(spacing: 12) {
-            Label(report.hdrLongLabel, systemImage: hdrSystemImage)
-                .foregroundStyle(report.hdrTone.color)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Text(report.gamutDescription)
-                .foregroundStyle(.secondary)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                hdrLabel
+                    .fixedSize()
+                Spacer(minLength: 8)
+                gamutLabel
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                hdrLabel
+                    .fixedSize(horizontal: false, vertical: true)
+                gamutLabel
+            }
         }
         .font(.caption)
+    }
+
+    private var hdrLabel: some View {
+        Label(report.hdrLongLabel, systemImage: hdrSystemImage)
+            .foregroundStyle(report.hdrTone.color)
+    }
+
+    private var gamutLabel: some View {
+        Text(report.gamutDescription)
+            .foregroundStyle(.secondary)
     }
 
     private var header: some View {

@@ -141,6 +141,123 @@ BOOL CNAnnexBHasPicture(const uint8_t *bytes, size_t length, BOOL hevc) {
   return picture;
 }
 
+/// The HEVC prefix SEI messages for the mastering display (137) and the content light level (144),
+/// whose payloads have the layout of the matching pixel buffer attachments.
+enum { CNHEVCPrefixSEI = 39, CNSEIMasteringDisplay = 137, CNSEIContentLightLevel = 144 };
+
+/// A big-endian value of `count` bytes.
+static uint32_t bigEndian(const uint8_t *bytes, size_t count) {
+  uint32_t value = 0;
+  for (size_t index = 0; index < count; index++) {
+    value = value << 8 | bytes[index];
+  }
+  return value;
+}
+
+/// Whether a mastering display message states a peak HDR can carry, in units of 0.0001 nits.
+static BOOL plausibleMastering(const uint8_t *message) {
+  const uint32_t peak = bigEndian(message + 16, 4);
+  const uint32_t black = bigEndian(message + 20, 4);
+  return peak >= 1000000 && peak <= 100000000 && black < peak;
+}
+
+/// Whether a content light level message states a peak tone mapping can go by, from 100 to 10000
+/// nits, with the frame average no brighter. A MaxCLL of 0 means unknown, which states nothing.
+static BOOL plausibleLight(const uint8_t *message) {
+  const uint32_t brightest = bigEndian(message, 2);
+  const uint32_t average = bigEndian(message + 2, 2);
+  return brightest >= 100 && brightest <= 10000 && average <= brightest;
+}
+
+BOOL CNHDRMasteringPlausible(NSData *mastering) {
+  return mastering.length >= 24 && plausibleMastering(mastering.bytes);
+}
+
+BOOL CNHDRLightPlausible(NSData *light) { return light.length >= 4 && plausibleLight(light.bytes); }
+static void readSEI(const uint8_t *bytes, size_t length, NSData **mastering, NSData **light,
+                    uint64_t *seen) {
+  // The message without emulation prevention bytes, after the two-byte NAL unit header
+  uint8_t *rbsp = malloc(length);
+  if (!rbsp) {
+    return;
+  }
+  size_t size = 0;
+  unsigned zeros = 0;
+  for (size_t i = 2; i < length; i++) {
+    if (zeros >= 2 && bytes[i] == 3) {
+      zeros = 0;
+      continue;
+    }
+    zeros = bytes[i] == 0 ? zeros + 1 : 0;
+    rbsp[size++] = bytes[i];
+  }
+  // The messages end before the trailing bits, in the last byte that is not zero; a byte of 0x80
+  // elsewhere can be a message type
+  size_t end = size;
+  while (end > 0 && rbsp[end - 1] == 0) {
+    end--;
+  }
+  end = end > 0 ? end - 1 : 0;
+  size_t at = 0;
+  // Each message: its type and size, each as a run of 255s and a last byte, then its payload
+  while (at + 2 <= end) {
+    size_t type = 0;
+    while (at < end && rbsp[at] == 0xFF) {
+      type += 255;
+      at++;
+    }
+    if (at >= end) {
+      break;
+    }
+    type += rbsp[at++];
+    size_t payload = 0;
+    while (at < end && rbsp[at] == 0xFF) {
+      payload += 255;
+      at++;
+    }
+    if (at >= end) {
+      break;
+    }
+    payload += rbsp[at++];
+    if (payload > end - at) {
+      break;
+    }
+    if (seen && type < 256) {
+      seen[type / 64] |= UINT64_C(1) << (type % 64);
+    }
+    if (type == CNSEIMasteringDisplay && payload >= 24 && plausibleMastering(rbsp + at)) {
+      *mastering = [NSData dataWithBytes:rbsp + at length:24];
+    } else if (type == CNSEIContentLightLevel && payload >= 4 && plausibleLight(rbsp + at)) {
+      *light = [NSData dataWithBytes:rbsp + at length:4];
+    }
+    at += payload;
+  }
+  free(rbsp);
+}
+
+void CNReadAnnexBHDRMetadata(const uint8_t *bytes, size_t length, BOOL hevc,
+                             NSData *_Nullable *_Nonnull mastering,
+                             NSData *_Nullable *_Nonnull light, uint64_t *_Nullable seen) {
+  if (!hevc || !bytes || !length) {
+    return;
+  }
+  NALList nals;
+  if (split(bytes, length, &nals)) {
+    return;
+  }
+  for (size_t i = 0; i < nals.count; i++) {
+    const NAL nal = nals.items[i];
+    // SEI messages for a picture come before it
+    if (isPicture(nal, hevc)) {
+      break;
+    }
+    if (nal.size > 2 && nalType(nal, hevc) == CNHEVCPrefixSEI) {
+      readSEI(nal.bytes, nal.size, mastering, light, seen);
+    }
+  }
+  free(nals.items);
+}
+
 static void releaseOwner(void *owner, void *data, size_t size) { CFRelease(owner); }
 static void releaseLengths(void *owner, void *data, size_t size) { free(data); }
 OSStatus CNCreateAnnexBSample(const uint8_t *bytes, size_t length, id owner,

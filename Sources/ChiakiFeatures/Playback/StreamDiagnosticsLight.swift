@@ -77,15 +77,56 @@ extension StreamDiagnosticsReport {
         return .playbackDiagnosticsSdrBrightnessGame
     }
 
-    /// The HDR light section with peak, average, MaxCLL, MaxFALL and the share above SDR white.
+    /// The HDR light section with the stream's peak, average, MaxCLL, MaxFALL and share above SDR white, then what
+    /// the picture sends to the screen.
     var lightSection: Section {
-        Section(title: .playbackDiagnosticsSectionLight, rows: [
+        let stream = [
             Row(.playbackDiagnosticsLegendPeak, nits(light.peakNits)),
             Row(.playbackDiagnosticsRowAverage, nits(light.averageNits)),
             Row(.playbackDiagnosticsLegendMaxCll, nits(light.maxCLL)),
             Row(.playbackDiagnosticsRowMaxFall, nits(light.maxFALL)),
             Row(.playbackDiagnosticsLegendAboveSdrWhite, .verbatim(aboveWhite), aboveWhiteTone)
-        ])
+        ]
+        // Once a frame on screen was measured
+        let screen = light.maxOutput > 0
+            ? [
+                Row(.playbackDiagnosticsOutputPeak, output(light.outputPeak, share: light.outputShare)),
+                Row(.playbackDiagnosticsMaxOutput, output(light.maxOutput, share: light.maxOutputShare))
+            ]
+            : []
+        return Section(title: .playbackDiagnosticsSectionLight, rows: stream + screen)
+    }
+
+    /// What the picture sends to the screen, analysis colours aside, as a multiple of SDR white and a share of the
+    /// headroom tone mapping filled then, short enough for a card row, as the EDR headroom row is. Not in nits, as the brightness of SDR white follows the screen's brightness
+    /// setting, which macOS does not report.
+    ///
+    /// - Parameters:
+    ///   - value: The value on screen, where 1 is SDR white.
+    ///   - share: The value as a share of the headroom, in percent.
+    func output(_ value: Double, share: Double) -> LocalizedStringResource {
+        .playbackDiagnosticsOutputValue(times: oneDecimal(value), share: String(Int(share.rounded())))
+    }
+
+    /// The headroom tone mapping fills, where 1 is SDR white, or the display's when not yet reported.
+    var toneMapHeadroom: Double {
+        let reported = stats.toneMapHeadroom > 0
+            ? stats.toneMapHeadroom
+            : stats.displayMaximumEDR
+        return max(reported, 1)
+    }
+
+    /// The legend for what lies beyond the screen, in the picture's own values, as the analysis marks it.
+    var beyondScreenLegend: LocalizedStringResource {
+        .playbackDiagnosticsLegendBeyondScreen(times: oneDecimal(toneMapHeadroom))
+    }
+
+    /// The brightness at the marker as the stream sent it and as the picture sends it to the screen.
+    var markerReading: LocalizedStringResource {
+        .playbackDiagnosticsMarkerInOut(
+            input: String(Int(light.markerNits.rounded())),
+            times: oneDecimal(light.markerOutput)
+        )
     }
 
     /// The title of the marker reading.

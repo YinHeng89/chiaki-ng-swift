@@ -27,7 +27,11 @@ struct LightLevels {
     atomic_uint above;
     atomic_uint marker;
     atomic_uint nearWhite;
+    atomic_uint tonePeak;
+    atomic_uint outputPeak;
+    atomic_uint outputMarker;
 };
+
 float noise(float2 position, float salt, uint frame) {
     float3 value = fract(float3(position.xyx) * 0.1031f + salt + float(frame % 1024u) * 0.0173f);
     value += dot(value, value.yzx + 33.33f);
@@ -125,7 +129,8 @@ float3 rollOffHighlights(float3 rgb, float headroom, float peak) {
     float y = min(x * (1.0f + x / (w * w)) / (1.0f + x), 1.0f);
     return rgb * ((knee + (headroom - knee) * y) / top);
 }
-float3 linear709(float3 value, constant ColourConfig &config) {
+// The picture in linear BT.709, where 1 is SDR white
+float3 pictureRGB(float3 value, constant ColourConfig &config) {
     float3 rgb = config.pq ? pqNits(value) / config.referenceWhiteNits : inverse709(max(value, 0.0f));
     if(config.bt2020) {
 
@@ -133,23 +138,36 @@ float3 linear709(float3 value, constant ColourConfig &config) {
                      dot(rgb, float3(-0.124550f,1.132900f,-0.008349f)),
                      dot(rgb, float3(-0.018151f,-0.100579f,1.118730f)));
     }
+    return rgb;
+}
+// The picture as it goes to the screen: adjusted, then its highlights rolled off to fit
+float3 finishPicture(float3 rgb, constant ColourConfig &config) {
+    rgb = adjustPicture(rgb, config);
+    if(config.toneMap) {
+        rgb = rollOffHighlights(rgb, config.headroom, config.contentPeak);
+    }
+    return rgb;
+}
+float3 linear709(float3 value, constant ColourConfig &config) {
+    float3 rgb = pictureRGB(value, config);
     float luminance = max(dot(rgb, float3(0.2126f,0.7152f,0.0722f)), 0.0f);
     float nits = luminance * (config.pq ? config.referenceWhiteNits : 100.0f);
     if (config.diagnosticMode == 1) {
         return hdrHeatmap(nits);
     }
     if (config.diagnosticMode == 2) {
+        // Above SDR white, and beyond what the screen shows, where tone mapping compresses
         float3 base = clamp(rgb, 0.0f, 1.0f) * 0.35f;
         float extended = smoothstep(203.0f, 260.0f, nits);
-        float clipping = smoothstep(900.0f, 1000.0f, nits);
+        // As tone mapping sees it, after the picture adjustments
+        float3 adjusted = adjustPicture(rgb, config);
+        float brightest = max(adjusted.r, max(adjusted.g, adjusted.b));
+        float screen = max(config.headroom, 1.0f);
+        float clipping = config.pq ? smoothstep(screen, screen * 1.05f, brightest) : 0.0f;
         return mix(mix(base, float3(0.0f, 0.9f, 1.0f), extended),
                    float3(1.0f, 0.0f, 1.0f), clipping);
     }
-    rgb = adjustPicture(rgb, config);
-    if(config.toneMap) {
-        rgb = rollOffHighlights(rgb, config.headroom, config.contentPeak);
-    }
-    return rgb;
+    return finishPicture(rgb, config);
 }
 float3 decodeYUV(float3 raw, constant ColourConfig &config) {
     float maxCode = config.tenBit ? 1023.0f : 255.0f;
@@ -279,21 +297,50 @@ kernel void light_levels(texture2d<float, access::sample> y [[texture(0)]],
     float sampled = 0.0f;
     float bright = 0.0f;
     float white = 0.0f;
+    float shown = 0.0f;
     if (position.x < y.get_width() && position.y < y.get_height()) {
         float2 point = (float2(position) + 0.5f) / size;
-        float3 nits = sourceNits(float3(y.sample(sampling, point).r, uv.sample(sampling, point).rg), config);
+        float3 raw = float3(y.sample(sampling, point).r, uv.sample(sampling, point).rg);
+        float3 nits = sourceNits(raw, config);
+        // What goes to the screen, by the functions that draw the picture but without any analysis
+        // colours, where 1 is SDR white
+        float3 screen = finishPicture(pictureRGB(decodeYUV(raw, config), config), config);
+        shown = clamp(max(screen.r, max(screen.g, screen.b)), 0.0f, 10000.0f);
         top = clamp(max(nits.r, max(nits.g, nits.b)), 0.0f, 10000.0f);
         sampled = 1.0f;
         bright = top > config.referenceWhiteNits * 1.05f ? 1.0f : 0.0f;
         white = top >= config.referenceWhiteNits * 0.9f && bright == 0.0f ? 1.0f : 0.0f;
     }
+    // The peak tone mapping follows, as tone mapping sees it: from codes in their nominal range, in
+    // BT.709 like the picture it rolls off, and only a level two samples of a group reach, so one
+    // stray pixel at a sharp edge does not set it
+    float tone = 0.0f;
+    if (sampled > 0.0f && config.pq) {
+        float2 point = (float2(position) + 0.5f) / size;
+        float3 encoded = clamp(decodeYUV(float3(y.sample(sampling, point).r, uv.sample(sampling, point).rg), config),
+                               0.0f, 1.0f);
+        float3 linear = pqNits(encoded);
+        if (config.bt2020) {
+            linear = max(float3(dot(linear, float3(1.660491f,-0.587641f,-0.072850f)),
+                                dot(linear, float3(-0.124550f,1.132900f,-0.008349f)),
+                                dot(linear, float3(-0.018151f,-0.100579f,1.118730f))), 0.0f);
+        }
+        tone = min(max(linear.r, max(linear.g, linear.b)), 10000.0f);
+    }
+    float toneTop = simd_max(tone);
+    float toneReached = simd_sum(tone >= toneTop ? 1.0f : 0.0f);
+    float toneNext = simd_max(tone < toneTop ? tone : 0.0f);
+    float groupTone = toneReached >= 2.0f ? toneTop : toneNext;
     float groupTop = simd_max(top);
+    float groupShown = simd_max(shown);
     float groupTotal = simd_sum(top);
     float groupSamples = simd_sum(sampled);
     float groupBright = simd_sum(bright);
     float groupWhite = simd_sum(white);
     if (simd_is_first()) {
         atomic_fetch_max_explicit(&levels.peak, as_type<uint>(groupTop), memory_order_relaxed);
+        atomic_fetch_max_explicit(&levels.tonePeak, as_type<uint>(groupTone), memory_order_relaxed);
+        atomic_fetch_max_explicit(&levels.outputPeak, as_type<uint>(groupShown), memory_order_relaxed);
         atomic_fetch_add_explicit(&levels.total, uint(round(groupTotal)), memory_order_relaxed);
         atomic_fetch_add_explicit(&levels.samples, uint(groupSamples), memory_order_relaxed);
         atomic_fetch_add_explicit(&levels.above, uint(groupBright), memory_order_relaxed);
@@ -301,8 +348,12 @@ kernel void light_levels(texture2d<float, access::sample> y [[texture(0)]],
     }
     if (cell.x == 0 && cell.y == 0 && config.markerX >= 0.0f) {
         float2 point = clamp(float2(config.markerX, config.markerY), 0.0f, 1.0f);
-        float3 nits = sourceNits(float3(y.sample(sampling, point).r, uv.sample(sampling, point).rg), config);
+        float3 raw = float3(y.sample(sampling, point).r, uv.sample(sampling, point).rg);
+        float3 nits = sourceNits(raw, config);
         atomic_store_explicit(&levels.marker, as_type<uint>(luminanceNits(nits, config)), memory_order_relaxed);
+        float3 screen = finishPicture(pictureRGB(decodeYUV(raw, config), config), config);
+        float luminance = max(dot(screen, float3(0.2126f, 0.7152f, 0.0722f)), 0.0f);
+        atomic_store_explicit(&levels.outputMarker, as_type<uint>(luminance), memory_order_relaxed);
     }
 }
 struct StatisticsPlace {

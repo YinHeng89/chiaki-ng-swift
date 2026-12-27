@@ -31,6 +31,9 @@ private struct ShaderLightLevels {
     var above: UInt32 = 0
     var marker: UInt32 = 0
     var nearWhite: UInt32 = 0
+    var tonePeak: UInt32 = 0
+    var outputPeak: UInt32 = 0
+    var outputMarker: UInt32 = 0
 }
 
 private struct PQFrame {
@@ -77,13 +80,17 @@ private struct PQFrame {
     }
 }
 
-private func measure(_ frame: PQFrame, device: MTLDevice) throws -> ShaderLightLevels {
+private func measure(
+    _ frame: PQFrame,
+    device: MTLDevice,
+    config: ShaderColourConfig = ShaderColourConfig()
+) throws -> ShaderLightLevels {
     let shaderURL = try #require(ChiakiAssets.url(forResource: "VideoColour", withExtension: "txt"))
     let library = try device.makeLibrary(source: String(contentsOf: shaderURL, encoding: .utf8), options: nil)
     let pipeline = try device.makeComputePipelineState(
         function: try #require(library.makeFunction(name: "light_levels"))
     )
-    var config = ShaderColourConfig()
+    var config = config
     var step = UInt32(1)
     let levels = try #require(device.makeBuffer(
         length: MemoryLayout<ShaderLightLevels>.size, options: .storageModeShared
@@ -117,6 +124,28 @@ private func measure(_ frame: PQFrame, device: MTLDevice) throws -> ShaderLightL
     #expect(result.above == pixels / 2)
     #expect(abs(Double(Float(bitPattern: result.marker)) - 1000) < 15)
     #expect(result.nearWhite == 0)
+    // Grey, so the same in BT.709, and reached by many samples
+    #expect(abs(Double(Float(bitPattern: result.tonePeak)) - 1000) < 15)
+    // What goes to the screen, in multiples of SDR white, though the heatmap is on
+    let white = 1000.0 / 203
+    #expect(abs(Double(Float(bitPattern: result.outputPeak)) - white) < 0.08)
+    #expect(abs(Double(Float(bitPattern: result.outputMarker)) - white) < 0.08)
+}
+
+@Test func lightLevelsMeasureTheOutputAfterToneMapping() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    var config = ShaderColourConfig()
+    config.diagnosticMode = 0
+    config.toneMap = 1
+    config.headroom = 2
+    config.contentPeak = Float(1000.0 / 203)
+    let result = try measure(PQFrame(device: device, left: 1000, right: 100), device: device, config: config)
+    // Rolled off to the screen's headroom
+    let output = Double(Float(bitPattern: result.outputPeak))
+    #expect(output <= 2.001 && output > 1.5)
+    #expect(abs(Double(Float(bitPattern: result.outputMarker)) - output) < 0.05)
+    // The stream's own peak is what it sent
+    #expect(abs(Double(Float(bitPattern: result.peak)) - 1000) < 15)
 }
 
 @Test func lightLevelsCountAFrameThatStopsAtSDRWhite() throws {

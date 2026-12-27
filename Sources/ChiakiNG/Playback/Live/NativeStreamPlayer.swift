@@ -824,6 +824,9 @@ extension NativeStreamPlayer {
         statistics.layerHDR = surface.layerHDR.boolValue
         statistics.toneMapSource = surface.toneMapSource.rawValue
         statistics.contentPeakNits = surface.contentPeakNits
+        statistics.streamHDRMetadata = Int(surface.streamHDRMetadata)
+        let words = [surface.seiTypes.0, surface.seiTypes.1, surface.seiTypes.2, surface.seiTypes.3]
+        statistics.seiTypes = (0 ..< 256).filter { words[$0 / 64] & (1 << UInt64($0 % 64)) != 0 }
         statistics.referenceWhiteNits = surface.referenceWhiteNits
         statistics.gpuMilliseconds = surface.gpuMilliseconds
         statistics.presentationFrameRate = surface.presentationFrameRate
@@ -832,19 +835,32 @@ extension NativeStreamPlayer {
         statistics.windowed = surface.windowed.boolValue
         statistics.displayMaximumFPS = surface.displayMaximumFPS
         statistics.displayMaximumEDR = surface.displayMaximumEDR
+        statistics.toneMapHeadroom = surface.toneMapHeadroom
         statistics.displayPotentialEDR = surface.displayPotentialEDR
-        statistics.light.measurements = Int(surface.lightMeasurements)
-        statistics.light.seconds = surface.lightSeconds
-        statistics.light.peakNits = surface.lightPeakNits
-        statistics.light.averageNits = surface.lightAverageNits
-        statistics.light.abovePercent = surface.lightAbovePercent
-        statistics.light.maxCLL = surface.maxCLL
-        statistics.light.maxFALL = surface.maxFALL
-        statistics.light.sessionAbovePercent = surface.sessionAbovePercent
-        statistics.light.sessionNearWhitePercent = surface.sessionNearWhitePercent
-        statistics.light.markerNits = surface.markerNits
-        statistics.light.markerFollowsPointer = surface.markerFollowsPointer.boolValue
-        statistics.light.markerVisible = surface.markerVisible.boolValue
+        statistics.light = light(of: surface)
+    }
+
+    /// The light levels the surface measured, in the stream and on the screen.
+    private static func light(of surface: CNSurfaceStatistics) -> StreamLightLevels {
+        var light = StreamLightLevels()
+        light.measurements = Int(surface.lightMeasurements)
+        light.seconds = surface.lightSeconds
+        light.peakNits = surface.lightPeakNits
+        light.averageNits = surface.lightAverageNits
+        light.abovePercent = surface.lightAbovePercent
+        light.maxCLL = surface.maxCLL
+        light.maxFALL = surface.maxFALL
+        light.sessionAbovePercent = surface.sessionAbovePercent
+        light.sessionNearWhitePercent = surface.sessionNearWhitePercent
+        light.markerNits = surface.markerNits
+        light.outputPeak = surface.outputPeak
+        light.maxOutput = surface.maxOutput
+        light.markerOutput = surface.markerOutput
+        light.outputShare = surface.outputShare
+        light.maxOutputShare = surface.maxOutputShare
+        light.markerFollowsPointer = surface.markerFollowsPointer.boolValue
+        light.markerVisible = surface.markerVisible.boolValue
+        return light
     }
 
     private static func read(_ requested: CNRequestedStream, into statistics: inout RenderStatistics) {
