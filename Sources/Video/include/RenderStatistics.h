@@ -83,6 +83,10 @@ typedef struct {
   NSUInteger presentIntervals33;
   /// Shown pictures left out of the intervals for repeating the one before.
   NSUInteger presentRepeats;
+  /// The shortest step between frames reaching the screen, which with V-Sync is how often the
+  /// screen refreshed at most; 0 when none, or without V-Sync, where it says nothing of the
+  /// refreshes.
+  double presentShortestStepMilliseconds;
   double presentQueuedMilliseconds;
   double presentDispatchMilliseconds;
   double presentGPUWaitMilliseconds;

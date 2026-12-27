@@ -803,6 +803,7 @@ extension NativeStreamPlayer {
             Int(surface.presentIntervals25), Int(surface.presentIntervals33)
         ]
         statistics.presentTiming.repeats = Int(surface.presentRepeats)
+        statistics.presentTiming.shortestStepMilliseconds = surface.presentShortestStepMilliseconds
         statistics.presentTiming.stages = [
             surface.presentQueuedMilliseconds, surface.presentDispatchMilliseconds,
             surface.presentGPUWaitMilliseconds, surface.presentGPUMilliseconds,
@@ -834,6 +835,7 @@ extension NativeStreamPlayer {
         statistics.statisticsOverPicture = surface.statisticsOverPicture.boolValue
         statistics.windowed = surface.windowed.boolValue
         statistics.displayMaximumFPS = surface.displayMaximumFPS
+        statistics.presentTiming.screenMaximumFPS = surface.displayMaximumFPS
         statistics.displayMaximumEDR = surface.displayMaximumEDR
         statistics.toneMapHeadroom = surface.toneMapHeadroom
         statistics.displayPotentialEDR = surface.displayPotentialEDR

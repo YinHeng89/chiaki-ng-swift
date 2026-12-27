@@ -387,6 +387,12 @@ public struct PresentTiming: Equatable, Sendable {
     /// Shown pictures left out of the intervals for repeating the one before, as every second one does when a
     /// 60 fps stream carries a 30 fps game.
     public var repeats = 0
+    /// The shortest step between any two frames reaching the screen one after the other, in milliseconds: with
+    /// V-Sync, how often the screen refreshed at most, or a multiple of it when no two frames came a refresh
+    /// apart; `0` when none.
+    public var shortestStepMilliseconds = 0.0
+    /// The most refreshes a second the screen can show, for comparing the shortest step with; `0` when unknown.
+    public var screenMaximumFPS = 0
     /// Mean milliseconds queued, waiting for the render queue, waiting for the GPU, on the GPU, and from the GPU
     /// finishing to the screen, then from the display tick to the time it asked the frame to be on screen.
     public var stages = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -413,9 +419,16 @@ public struct PresentTiming: Equatable, Sendable {
             intervals.map(String.init).joined(separator: "/"), left,
             stages[0], stages[1], stages[2], stages[3], stages[4]
         )
-        let ticks = stages[5] > 0
+        let ticked = stages[5] > 0
             ? text + String(format: ", tick to target %.1f ms", stages[5])
             : text
+        let ticks = shortestStepMilliseconds > 0
+            ? ticked + String(format: "; shortest step on screen %.1f ms", shortestStepMilliseconds) + (
+                screenMaximumFPS > 0
+                    ? " (screen up to \(screenMaximumFPS) Hz)"
+                    : ""
+            )
+            : ticked
         return firstMotionMeanMilliseconds > 0
             ? ticks + String(
                 format: "; first motion mean %.1f p95 %.1f ms",

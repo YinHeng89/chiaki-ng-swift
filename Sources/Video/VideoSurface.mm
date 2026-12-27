@@ -530,6 +530,9 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   _metal.displaySyncEnabled = YES;
 #endif
   _presentationMode.store(CNPresentationModeSynced, std::memory_order_relaxed);
+  // A change of mode matches the drawables to it, and the mode it starts in is matched here, before
+  // anything asks for a drawable
+  [self matchDrawablesToMode];
   const auto space = video::Owned<CGColorSpaceRef>::adopting(
       CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB));
   _metal.colorspace = space.get();
@@ -620,18 +623,22 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   });
 }
 
-/// Without V-Sync on the Mac the system holds a drawable until its next refresh whenever it
-/// composites the window, as it does for a window or anything drawn over the picture, and a frame
-/// arriving meanwhile would wait for one to come back. One spare lets it be drawn at once. With
-/// V-Sync a spare would only let a second frame queue for the refresh behind the first, and paced
-/// to the display link one is asked for per refresh, so both keep two. Only on the render queue,
-/// where drawables are asked for.
+/// Frames drawn on arrival on the Mac get a spare drawable. A drawable shown with V-Sync stays on
+/// the screen until the next one replaces it at a refresh, and without V-Sync the system holds one
+/// until its next refresh whenever it composites the window. With two, one on the screen and one
+/// waiting for the refresh, a frame arriving meanwhile waits for a refresh to free one. On a 60 Hz
+/// screen with V-Sync that wait added about 10 ms to every frame at 15 Mbit/s, and at 250 Mbit/s
+/// up to half the frames were replaced while they waited. With a spare the wait went at 15 Mbit/s,
+/// and at 250 Mbit/s frames still waited about as long but none were replaced. At 120 Hz a drawable
+/// comes back soon enough for the spare to change nothing. Paced to the display link one drawable
+/// is asked for per refresh, so two do. Only on the render queue, where drawables are asked for, or
+/// before any are.
 - (void)matchDrawablesToMode {
   NSUInteger drawables = 2;
 #if TARGET_OS_OSX
   {
     const std::lock_guard lock(_lock);
-    if (_presentationMode.load(std::memory_order_relaxed) == CNPresentationModeImmediate &&
+    if (_presentationMode.load(std::memory_order_relaxed) != CNPresentationModePaced &&
         _displayLink == nil) {
       drawables = 3;
     }
@@ -1626,9 +1633,27 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     [encoder endEncoding];
   }
   std::optional<std::size_t> lightSlot;
-  // HDR streams are always measured, for the peak tone mapping follows without metadata
+  id<MTLCommandBuffer> lightCommand = nil;
+  // Its own references to the picture, taken now, before either command buffer can finish and let
+  // go of the frame's
+  video::PixelBuffer lightSurface;
+  video::MetalTexture lightLuma;
+  video::MetalTexture lightChroma;
+  // HDR streams are always measured, for the peak tone mapping follows without metadata. In a
+  // command buffer of its own, committed after the frame's, so the frame never waits for it to
+  // reach the screen
   if ((measuresLight || pq) && frame % video::lightLevelInterval == 0) {
-    lightSlot = [self encodeLightLevelsFromLuma:yt chroma:uvt config:config command:command];
+    lightCommand = [_queue commandBuffer];
+    if (lightCommand) {
+      lightSlot = [self encodeLightLevelsFromLuma:yt chroma:uvt config:config command:lightCommand];
+    }
+    if (lightSlot) {
+      lightSurface = owned;
+      lightLuma = y;
+      lightChroma = uv;
+    } else {
+      lightCommand = nil;
+    }
   }
 #if CN_METALFX
   if (useSpatial && !useFSRCNN) {
@@ -1683,7 +1708,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     if (parts->fetch_add(1) == 1) {
       [self noteStages:*stages];
     }
-    [self completed:finished fsrcnn:useFSRCNN lightSlot:lightSlot];
+    [self completed:finished fsrcnn:useFSRCNN];
     heldSurface = video::PixelBuffer{};
     heldLuma = video::MetalTexture{};
     heldChroma = video::MetalTexture{};
@@ -1691,18 +1716,26 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   }];
   stages->committed = CACurrentMediaTime();
   [command commit];
+  if (lightCommand) {
+    __block video::PixelBuffer measuredSurface = std::move(lightSurface);
+    __block video::MetalTexture measuredLuma = std::move(lightLuma);
+    __block video::MetalTexture measuredChroma = std::move(lightChroma);
+    const std::size_t slot = *lightSlot;
+    [lightCommand addCompletedHandler:^(id<MTLCommandBuffer> finished) {
+      [self measured:finished lightSlot:slot];
+      measuredSurface = video::PixelBuffer{};
+      measuredLuma = video::MetalTexture{};
+      measuredChroma = video::MetalTexture{};
+    }];
+    [lightCommand commit];
+  }
 }
 
-- (void)completed:(id<MTLCommandBuffer>)finished
-           fsrcnn:(BOOL)useFSRCNN
-        lightSlot:(std::optional<std::size_t>)lightSlot {
+- (void)completed:(id<MTLCommandBuffer>)finished fsrcnn:(BOOL)useFSRCNN {
   if (finished.status == MTLCommandBufferStatusCompleted) {
     _completed.fetch_add(1, std::memory_order_relaxed);
   }
   const std::lock_guard lock(_lock);
-  if (lightSlot) {
-    _lightBufferBusy[*lightSlot] = false;
-  }
   if (finished.status != MTLCommandBufferStatusCompleted) {
     _gpuError = finished.error.code;
     return;
@@ -1711,13 +1744,27 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     double elapsed = (finished.GPUEndTime - finished.GPUStartTime) * 1000;
     _gpuMilliseconds = _gpuMilliseconds == 0 ? elapsed : _gpuMilliseconds * 0.9 + elapsed * 0.1;
   }
-  if (lightSlot) {
+  if (useFSRCNN && finished.GPUEndTime > finished.GPUStartTime &&
+      finished.GPUEndTime - finished.GPUStartTime > 0.008) {
+    _fsrcnnAllowed = NO;
+    _fsrcnnBudgetFallback = YES;
+  }
+}
+
+/// Takes in a finished light measurement, for the statistics and the peak tone mapping follows.
+- (void)measured:(id<MTLCommandBuffer>)finished lightSlot:(std::size_t)lightSlot {
+  const std::lock_guard lock(_lock);
+  _lightBufferBusy[lightSlot] = false;
+  if (finished.status != MTLCommandBufferStatusCompleted) {
+    return;
+  }
+  {
     const auto &sample =
-        *static_cast<const video::LightSample *>(_lightBuffers[*lightSlot].contents);
+        *static_cast<const video::LightSample *>(_lightBuffers[lightSlot].contents);
     if (_measuresLight) {
-      _light.note(sample, _lightHeadroom[*lightSlot]);
+      _light.note(sample, _lightHeadroom[lightSlot]);
     }
-    if (_measuresPeak && sample.samples > 0 && _lightGeneration[*lightSlot] == _streamGeneration) {
+    if (_measuresPeak && sample.samples > 0 && _lightGeneration[lightSlot] == _streamGeneration) {
       const double now = CACurrentMediaTime();
       if (_tonePeakSpanStart == 0) {
         _tonePeakSpanStart = now;
@@ -1735,11 +1782,6 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
       _tonePeakSpanTop =
           std::max(_tonePeakSpanTop, static_cast<double>(std::bit_cast<float>(sample.tonePeak)));
     }
-  }
-  if (useFSRCNN && finished.GPUEndTime > finished.GPUStartTime &&
-      finished.GPUEndTime - finished.GPUStartTime > 0.008) {
-    _fsrcnnAllowed = NO;
-    _fsrcnnBudgetFallback = YES;
   }
 }
 
@@ -1800,6 +1842,12 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     result.presentIntervals25 = timing.intervals[2];
     result.presentIntervals33 = timing.intervals[3];
     result.presentRepeats = timing.repeats;
+    // Without V-Sync frames reach the screen whenever they are ready, so the step says nothing of
+    // its refreshes
+    result.presentShortestStepMilliseconds =
+        _presentationMode.load(std::memory_order_relaxed) == CNPresentationModeImmediate
+            ? 0
+            : timing.shortest_step_ms;
     result.presentQueuedMilliseconds = timing.stages_ms[0];
     result.presentDispatchMilliseconds = timing.stages_ms[1];
     result.presentGPUWaitMilliseconds = timing.stages_ms[2];

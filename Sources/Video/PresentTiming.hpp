@@ -81,6 +81,11 @@ struct PresentTimingSummary {
   std::array<std::uint32_t, 4> intervals{};
   /// Shown frames left out of the intervals for repeating the one before.
   std::uint32_t repeats{};
+  /// The shortest step between any two frames reaching the screen one after
+  /// the other, repeats included: with V-Sync, frames land on refreshes, so
+  /// this is how often the screen refreshed at most, or a multiple of it when
+  /// frames never came faster than every second refresh. 0 when none.
+  double shortest_step_ms{};
   /// Mean milliseconds spent queued, waiting for the render queue, waiting for
   /// the GPU, on the GPU, and from the GPU finishing to the screen; then the
   /// mean distance from the tick to its target time.
@@ -162,6 +167,7 @@ class PresentTiming {
     shown_count_ = 0;
     marked_new_ = {};
     last_presented_ = 0;
+    last_shown_ = 0;
     last_generated_ = 0;
     stage_totals_ = {};
     motion_count_ = 0;
@@ -187,8 +193,17 @@ class PresentTiming {
     const std::size_t counted = shown_count_ > held ? shown_count_ - held : 0;
     std::array<std::uint32_t, 4> intervals{};
     std::uint32_t repeats = 0;
+    double shortest_step = 0;
     for (std::size_t i = 0; i < counted; ++i) {
       const Shown& frame = shown_[i];
+      if (last_shown_ > 0 && frame.presented > last_shown_) {
+        const double step_ms = (frame.presented - last_shown_) * 1000;
+        if (step_ms >= shortest_step_floor_ms &&
+            (shortest_step == 0 || step_ms < shortest_step)) {
+          shortest_step = step_ms;
+        }
+      }
+      last_shown_ = std::max(last_shown_, frame.presented);
       if (frame.generated)
         last_generated_ = std::max(last_generated_, frame.presented);
       const bool generating =
@@ -210,6 +225,7 @@ class PresentTiming {
     }
     summary_.intervals = intervals;
     summary_.repeats = repeats;
+    summary_.shortest_step_ms = shortest_step;
     std::move(shown_.begin() + counted, shown_.begin() + shown_count_,
               shown_.begin());
     shown_count_ -= counted;
@@ -264,7 +280,12 @@ class PresentTiming {
   /// When the last new picture and the last generated frame counted reached
   /// the screen, carried from one window to the next.
   double last_presented_{};
+  /// When the last frame counted reached the screen, repeat or not.
+  double last_shown_{};
   double last_generated_{};
+  /// Steps shorter than this are frames reported at the same refresh, not a
+  /// refresh apart, in milliseconds.
+  static constexpr double shortest_step_floor_ms = 1;
   std::array<double, 6> stage_totals_{};
   // One per decoded frame, and a window counts presented frames, of which
   // there are fewer than decoded ones only when frames are dropped

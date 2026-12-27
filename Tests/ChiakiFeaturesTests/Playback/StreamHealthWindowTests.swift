@@ -265,6 +265,15 @@ import Testing
     #expect(timing.summary.hasSuffix(", tick to target 16.1 ms"))
 }
 
+@Test func frameTimingShowsTheShortestStepOnScreenWhenMeasured() {
+    var timing = PresentTiming()
+    #expect(!timing.summary.contains("shortest step"))
+    timing.shortestStepMilliseconds = 16.7
+    #expect(timing.summary.hasSuffix("; shortest step on screen 16.7 ms"))
+    timing.screenMaximumFPS = 120
+    #expect(timing.summary.hasSuffix("; shortest step on screen 16.7 ms (screen up to 120 Hz)"))
+}
+
 @Test func streamHealthReportsFrameGenerationOnlyWhileItIsOn() {
     var window = StreamHealthWindow()
     _ = window.poll(at: 0)

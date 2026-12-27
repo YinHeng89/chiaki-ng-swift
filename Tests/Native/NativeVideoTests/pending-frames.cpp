@@ -50,6 +50,31 @@ void repeatedPicturesAreLeftOutOfTheGaps() {
   expect(summary.intervals[0] == 0, "no 8 ms gaps from the repeats");
 }
 
+void theShortestStepShowsHowOftenTheScreenRefreshed() {
+  // A 60 fps stream on a 120 Hz screen: frames 17 ms apart, now and then one
+  // a refresh early or late
+  video::PresentTiming fast;
+  for (std::size_t index = 0; index < video::PresentTiming::window; ++index) {
+    const double early = index % 10 == 5 ? 1.0 / 120 : 0;
+    const double at = 1 + static_cast<double>(index) * 2 / 120 - early;
+    fast.note(shown(at - 0.004, at, false));
+  }
+  const double fast_step = fast.summary().shortest_step_ms;
+  expect(fast_step > 8 && fast_step < 9,
+         "a frame a refresh early shows the screen refreshing every 8.3 ms");
+  // A 30 fps game in a 60 fps stream on a 60 Hz screen: the repeats land a
+  // refresh after the pictures they repeat
+  video::PresentTiming slow;
+  double time = 1;
+  for (std::size_t index = 0; index < video::PresentTiming::window; ++index) {
+    slow.note(shown(time - 0.004, time, index % 2 == 1));
+    time += 1.0 / 60;
+  }
+  const double slow_step = slow.summary().shortest_step_ms;
+  expect(slow_step > 16 && slow_step < 17,
+         "repeats count, so a 60 Hz screen shows 16.7 ms steps");
+}
+
 void repeatsCountWhileFramesAreGenerated() {
   video::PresentTiming timing;
   double time = 1;
@@ -184,6 +209,7 @@ void pacedFramesNeverSkip() {
 
 int main() {
   repeatedPicturesAreLeftOutOfTheGaps();
+  theShortestStepShowsHowOftenTheScreenRefreshed();
   repeatsCountWhileFramesAreGenerated();
   gapsFollowWhenFramesReachedTheScreen();
   aRepeatMarkedNewCountsAsNew();
