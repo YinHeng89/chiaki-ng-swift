@@ -263,8 +263,14 @@ struct PSNAlertsPanel: View {
         guard let focused = focus, !shown.contains(focused) else {
             return
         }
-        let next = voiceHandoff.flatMap { shown.contains($0) ? $0 : nil }
-            ?? Self.controlRows(phase).first?.first.flatMap { shown.contains($0) ? $0 : nil }
+        func shownStop(_ stop: Focus?) -> Focus? {
+            guard let stop, shown.contains(stop) else {
+                return nil
+            }
+            return stop
+        }
+        let next = shownStop(voiceHandoff)
+            ?? shownStop(Self.controlRows(phase).first?.first)
             ?? ownPartyRows.first?.first
             ?? .refresh
         focus = next

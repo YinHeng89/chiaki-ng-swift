@@ -701,11 +701,10 @@ extension MicrophoneCapture {
                     try session.setCategory(stream.category, mode: stream.mode, options: stream.options)
                 }
             } catch {
-                report(
-                    .warning,
-                    "Microphone: the audio session could not \(allowed ? "record" : "stop recording"): "
-                        + "\(error)"
-                )
+                let task = allowed
+                    ? "record"
+                    : "stop recording"
+                report(.warning, "Microphone: the audio session could not \(task): \(error)")
             }
         #endif
     }

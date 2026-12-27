@@ -220,7 +220,10 @@ public struct VirtualGamepadFeature {
             state.previewing.toggle()
             return .none
         case .appeared:
-            return .merge(rest(), state.secondary == .lit ? linger() : .none)
+            let lingering: Effect<Action> = state.secondary == .lit
+                ? linger()
+                : .none
+            return .merge(rest(), lingering)
         case .disappeared:
             state.pad.releaseAll()
             return .merge(.cancel(id: CancelID.rest), .cancel(id: CancelID.linger))

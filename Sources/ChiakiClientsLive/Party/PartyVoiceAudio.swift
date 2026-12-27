@@ -224,7 +224,9 @@ final class PartyVoiceAudio: @unchecked Sendable {
         guard let first = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else {
             return
         }
-        let stride = format.isInterleaved ? Int(format.channelCount) : 1
+        let stride = format.isInterleaved
+            ? Int(format.channelCount)
+            : 1
         for index in 0 ..< Int(frames) {
             mono[index] = first[index * stride]
         }

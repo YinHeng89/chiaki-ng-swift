@@ -341,6 +341,20 @@ struct ConsoleContinueArt<Pill: View>: View {
                 .gameDetailReveal(.hero)
     }
 
+    /// The size of the title shown in place of a logo.
+    private var titleSize: CGFloat {
+        wide
+            ? 26
+            : 20
+    }
+
+    /// The widest the title shown in place of a logo may be.
+    private var titleWidth: CGFloat {
+        wide
+            ? 260
+            : 190
+    }
+
     private var titleBlock: some View {
         VStack(alignment: .trailing, spacing: 16) {
             Group {
@@ -356,11 +370,11 @@ struct ConsoleContinueArt<Pill: View>: View {
                     )
                 } else {
                     Text(title)
-                        .font(.system(size: wide ? 26 : 20, weight: .bold))
+                        .font(.system(size: titleSize, weight: .bold))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.trailing)
                         .lineLimit(2)
-                        .frame(maxWidth: wide ? 260 : 190, alignment: .trailing)
+                        .frame(maxWidth: titleWidth, alignment: .trailing)
                 }
             }
             .shadow(color: .black.opacity(0.55), radius: 10, y: 4)
