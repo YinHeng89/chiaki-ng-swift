@@ -43869,36 +43869,19 @@
         }
       }
     },
-    "playback.diagnostics.notDrawnInVsyncOff" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not drawn into the picture right now: over the bars beside the picture, or while no frames are drawn, these statistics show over it instead, so the system blends every frame and the times read about 10 ms higher. Move them onto the picture to have them drawn in."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前未绘制到画面中：位于画面两侧的黑边上方，或没有绘制帧时，这些统计信息改为显示在画面上方，因此系统会合成每一帧，显示的时间高约 10 毫秒。将其移到画面上即可绘制到画面中。"
-          }
-        }
-      }
-    },
     "playback.diagnostics.notDrawnIn" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not drawn into the picture right now: over the bars beside the picture, or while no frames are drawn, these statistics show over it instead, so the system blends every frame and the times read a few milliseconds higher. Move them onto the picture to have them drawn in."
+            "value" : "Not drawn in here, so the times read higher. Move the statistics onto the picture to draw them in."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前未绘制到画面中：位于画面两侧的黑边上方，或没有绘制帧时，这些统计信息改为显示在画面上方，因此系统会合成每一帧，显示的时间高几毫秒。将其移到画面上即可绘制到画面中。"
+            "value" : "此处未绘制到画面中，因此时间读数偏高。将统计信息移到画面上即可绘制进去。"
           }
         }
       }

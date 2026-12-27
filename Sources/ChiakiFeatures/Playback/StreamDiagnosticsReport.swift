@@ -362,6 +362,9 @@ extension StreamDiagnosticsReport {
         [networkStage, assemblyStage, decodeStage, renderStage, displayStage]
     }
 
+    /// How many pipeline stages there are, known without building them.
+    static let stageCount = 5
+
     /// Worst health rating across all stages.
     var overallTone: Tone {
         stages.map(\.tone).max() ?? .neutral
@@ -699,6 +702,16 @@ extension StreamDiagnosticsReport {
             sections.insert(serverSection, at: 1)
         }
         return sections
+    }
+
+    /// How many sections the full statistics show, known without building them, so the panel's layout can go by
+    /// it.
+    var fullSectionCount: Int {
+        4 + (lightMeasured
+            ? 1
+            : 0) + (serverMeasured
+            ? 1
+            : 0)
     }
 
     /// Network section with bitrate, throughput, jitter, packet counters, drops, errors and traffic marking
@@ -1127,15 +1140,13 @@ extension StreamDiagnosticsReport {
             : nil
     }
 
-    /// What showing the statistics over the picture costs when they were to be drawn into it but cannot be, over the
-    /// bars beside the picture or while no frames are drawn. `nil` while they are drawn into it.
+    /// That the statistics, to be drawn into the picture, show over it instead, over the bars beside the picture or
+    /// while no frames are drawn, so the times read higher, and how to have them drawn in. `nil` while they are
+    /// drawn into it.
     var notDrawnInNote: LocalizedStringResource? {
-        guard stats.statisticsOverPicture else {
-            return nil
-        }
-        return stats.presentation == .immediate
-            ? .playbackDiagnosticsNotDrawnInVsyncOff
-            : .playbackDiagnosticsNotDrawnIn
+        stats.statisticsOverPicture
+            ? .playbackDiagnosticsNotDrawnIn
+            : nil
     }
 
     var overPictureNote: LocalizedStringResource? {

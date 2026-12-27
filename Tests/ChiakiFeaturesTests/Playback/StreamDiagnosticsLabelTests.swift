@@ -542,6 +542,62 @@ private func pairs(_ rows: [StreamDiagnosticsReport.Row]) -> [String] {
     #expect(narrow <= 420)
 }
 
+@Test func theCountsThePanelLaysOutByMatchWhatItShows() {
+    let plain = diagnosticsReport([:])
+    let both = diagnosticsReport([
+        "pq": true, "lightMeasurements": 200, "lightSeconds": 30, "serverPresent": true,
+        "serverUsedDownKbps": 15200, "serverAvailableDownKbps": 48000
+    ])
+    for report in [plain, both] {
+        #expect(report.fullSectionCount == report.fullSections.count)
+        #expect(StreamDiagnosticsReport.stageCount == report.stages.count)
+    }
+    #expect(both.fullSectionCount == 6)
+}
+
+/// The overlay chooses how many columns fit from these widths instead of laying the panel out at each, so they have
+/// to be the widths the panel actually takes.
+@MainActor @Test func thePanelsWorkedOutWidthIsTheWidthItTakes() {
+    let reports = [
+        diagnosticsReport([:]),
+        diagnosticsReport([
+            "pq": true, "lightMeasurements": 200, "lightSeconds": 30, "serverPresent": true,
+            "serverUsedDownKbps": 15200, "serverAvailableDownKbps": 48000
+        ])
+    ]
+    for report in reports {
+        for level: StreamDiagnosticsAppearance.Level in [.standard, .full] {
+            for floating: StreamDiagnosticsAppearance.Glass? in [nil, .regular] {
+                for columns in [5, 3, 2, 1] {
+                    let panel = StreamDiagnosticsPanel(
+                        report: report,
+                        level: level,
+                        floating: floating,
+                        controls: StreamDiagnosticsControls(
+                            appearance: StreamDiagnosticsAppearance(level: level),
+                            selectLevel: { _ in },
+                            selectGlass: { _ in },
+                            selectLayout: { _ in }
+                        ),
+                        columns: columns
+                    )
+                    let worked = StreamDiagnosticsPanel.width(
+                        columns: columns,
+                        level: level,
+                        sectionCount: report.fullSectionCount,
+                        floating: floating != nil,
+                        short: false
+                    )
+                    #expect(
+                        abs(ImageRenderer(content: panel).uiOrNSImageWidth - worked) < 1,
+                        "\(level) \(String(describing: floating)) \(columns) columns"
+                    )
+                }
+            }
+        }
+    }
+}
+
 private extension ImageRenderer {
     @MainActor var uiOrNSImageWidth: CGFloat {
         cgImage.map { CGFloat($0.width) / scale } ?? 0
