@@ -132,8 +132,16 @@ struct SettingsPanelPresentation: ViewModifier {
                 navigator?.inputGate.presentations.remove(presentationID)
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase != .active, !store.tokens.authenticating {
-                    setPresented(false, by: "the window stopped being active")
+                guard phase != .active, !store.tokens.authenticating else {
+                    return
+                }
+                // Leaving the app asks for authentication again before a credential shows, as closing the
+                // panel does
+                store.send(.tokens(.lock))
+                // Only leaving for the background closes it: a screenshot, Control Center or a system alert
+                // make the scene inactive for a moment, and the panel stays open through them
+                if phase == .background {
+                    setPresented(false, by: "the app went to the background")
                 }
             }
             .task {
