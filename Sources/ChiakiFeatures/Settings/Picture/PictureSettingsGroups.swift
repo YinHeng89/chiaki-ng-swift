@@ -21,6 +21,8 @@ public struct PictureStreamGroup: View {
     public var automaticCaption: LocalizedStringResource?
     /// The stream heights offered in the resolution picker.
     public var resolutions: [Int]
+    /// The bitrates the slider offers, in megabits per second.
+    public var bitrateRange: ClosedRange<Int>
     @Environment(\.menuNavigator) private var navigator
     @State private var hostWindow: PlatformWindow?
 
@@ -35,6 +37,7 @@ public struct PictureStreamGroup: View {
     ///   - automaticCaption: A caption shown under the automatic bitrate toggle in place of the default one.
     ///   - resolutions: The stream heights offered in the resolution picker.
     ///   - fixedFrameRate: Whether the frame rate is fixed at 60 and shown as text instead of a picker.
+    ///   - bitrateRange: The bitrates the slider offers, in megabits per second.
     public init(
         height: Binding<Int>,
         fps: Binding<Int>,
@@ -43,7 +46,8 @@ public struct PictureStreamGroup: View {
         automaticBitrateMbps: Int,
         automaticCaption: LocalizedStringResource? = nil,
         resolutions: [Int],
-        fixedFrameRate: Bool = false
+        fixedFrameRate: Bool = false,
+        bitrateRange: ClosedRange<Int> = StreamProfile.bitrateRange
     ) {
         _height = height
         _fps = fps
@@ -53,6 +57,7 @@ public struct PictureStreamGroup: View {
         self.automaticCaption = automaticCaption
         self.resolutions = resolutions
         self.fixedFrameRate = fixedFrameRate
+        self.bitrateRange = bitrateRange
     }
 
     /// Whether the frame rate is fixed at 60 and shown as text instead of a picker.
@@ -100,8 +105,7 @@ public struct PictureStreamGroup: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Slider(value: bitrateValue,
-                           in: Double(StreamProfile.bitrateRange.lowerBound)...Double(StreamProfile
-                               .bitrateRange.upperBound),
+                           in: Double(bitrateRange.lowerBound)...Double(bitrateRange.upperBound),
                            step: 1)
                         .nativeFocusHighlight()
                         .focusHighlightShape(.capsule)

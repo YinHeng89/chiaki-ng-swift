@@ -8,8 +8,12 @@ public struct StreamProfile: Codable, Equatable, Sendable {
     /// The supported frame rates.
     public static let frameRates = [30, 60]
 
-    /// The supported bitrates in megabits per second.
-    public static let bitrateRange = 2...100
+    /// The supported console bitrates in megabits per second. The top of the range sends each frame faster on a
+    /// fast wired network, but many networks cannot carry it, so the defaults stay far below.
+    public static let bitrateRange = 2...250
+
+    /// The supported cloud bitrates in megabits per second.
+    public static let cloudBitrateRange = 2...100
 
     /// The profile remote streams start with.
     public static let remoteDefault = StreamProfile(

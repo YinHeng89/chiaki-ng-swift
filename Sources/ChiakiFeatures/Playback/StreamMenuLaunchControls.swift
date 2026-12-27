@@ -111,6 +111,10 @@ struct StreamMenuLaunchControls: View {
         configuration.launchOptions
     }
 
+    private var bitrateRange: ClosedRange<Int> {
+        options.bitrates?.range ?? StreamProfile.bitrateRange
+    }
+
     private func dropdown<Option: Hashable>(
         _ title: LocalizedStringResource,
         options: [Option],
@@ -150,7 +154,7 @@ struct StreamMenuLaunchControls: View {
                     configuration.launch.bitrateMbps = Int(value)
                 }
             ),
-            in: Double(StreamProfile.bitrateRange.lowerBound)...Double(StreamProfile.bitrateRange.upperBound),
+            in: Double(bitrateRange.lowerBound)...Double(bitrateRange.upperBound),
             step: 1
         )
         .accessibilityLabel(.playbackMenuStreamBitrate)

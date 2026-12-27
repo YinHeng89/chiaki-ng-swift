@@ -85,7 +85,8 @@ private struct CloudPictureSettingsForm: View {
                 resolutions: service == .psCloud
                     ? CloudPictureSettings.psCloudHeights
                     : CloudPictureSettings.psNowHeights,
-                fixedFrameRate: true
+                fixedFrameRate: true,
+                bitrateRange: StreamProfile.cloudBitrateRange
             )
             if service == .psCloud {
                 PictureDynamicRangeGroup(hdr: $store.draft.hdr, height: store.draft.psCloudHeight)

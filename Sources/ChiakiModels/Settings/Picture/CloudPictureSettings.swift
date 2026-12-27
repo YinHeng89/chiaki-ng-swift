@@ -119,8 +119,8 @@ public struct CloudPictureSettings: Codable, Equatable, Sendable {
             .decodeIfPresent(UpscaledOutput.self, forKey: .psNowUpscaledOutput) ?? upscaledOutput
         upscaledOutput = upscaledOutput.compatible(with: psCloudHeight)
         psNowUpscaledOutput = psNowUpscaledOutput.compatible(with: psNowHeight)
-        psCloudBitrateMbps = min(psCloudBitrateMbps, StreamProfile.bitrateRange.upperBound)
-        psNowBitrateMbps = min(psNowBitrateMbps, StreamProfile.bitrateRange.upperBound)
+        psCloudBitrateMbps = min(psCloudBitrateMbps, StreamProfile.cloudBitrateRange.upperBound)
+        psNowBitrateMbps = min(psNowBitrateMbps, StreamProfile.cloudBitrateRange.upperBound)
         videoFit = try values.decodeIfPresent(VideoFit.self, forKey: .videoFit) ?? .init()
         adjustments = try values.decodeIfPresent(PictureAdjustments.self, forKey: .adjustments) ?? .init()
         reduceBanding = try values.decodeIfPresent(Bool.self, forKey: .reduceBanding) ?? true
@@ -187,8 +187,8 @@ public struct CloudPictureSettings: Codable, Equatable, Sendable {
     public func validated() throws -> Self {
         guard Self.psCloudHeights.contains(psCloudHeight),
               Self.psNowHeights.contains(psNowHeight),
-              StreamProfile.bitrateRange.contains(psCloudBitrateMbps),
-              StreamProfile.bitrateRange.contains(psNowBitrateMbps),
+              StreamProfile.cloudBitrateRange.contains(psCloudBitrateMbps),
+              StreamProfile.cloudBitrateRange.contains(psNowBitrateMbps),
               UpscaledOutput.available(for: psCloudHeight).contains(upscaledOutput),
               UpscaledOutput.available(for: psNowHeight).contains(psNowUpscaledOutput) else {
             throw PictureSettingsError.invalid

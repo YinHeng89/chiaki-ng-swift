@@ -239,7 +239,8 @@ private struct MobileCloudPictureFields: View {
                 resolutions: service == .psCloud
                     ? CloudPictureSettings.psCloudHeights
                     : CloudPictureSettings.psNowHeights,
-                fixedFrameRate: true
+                fixedFrameRate: true,
+                bitrates: StreamProfile.cloudBitrateRange
             )
             .disabled(!store.isEditable)
             if service == .psCloud {
@@ -409,6 +410,9 @@ private struct MobilePictureStreamGroup: View {
     /// Whether the frame rate is fixed at 60 and shown as a value instead of a menu.
     var fixedFrameRate = false
 
+    /// The bitrates the slider offers, in megabits per second.
+    var bitrates = StreamProfile.bitrateRange
+
     var body: some View {
         MobileSettingsGroup(.mobilePictureStream, footer: footer) {
             MobilePickerRow(.mobilePictureResolution, selection: $height, choices: resolutions) { value in
@@ -449,7 +453,7 @@ private struct MobilePictureStreamGroup: View {
     }
 
     private var bitrateRange: ClosedRange<Double> {
-        Double(StreamProfile.bitrateRange.lowerBound)...Double(StreamProfile.bitrateRange.upperBound)
+        Double(bitrates.lowerBound)...Double(bitrates.upperBound)
     }
 
     private var bitrateValue: Binding<Double> {

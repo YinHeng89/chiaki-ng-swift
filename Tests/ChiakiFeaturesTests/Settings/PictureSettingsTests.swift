@@ -160,9 +160,9 @@ private func delayedConsolePower(_ clock: TestClock<Duration>) -> SettingsClient
 }
 
 @Test func legacyPictureValuesMigrateWithinApprovedLimits() throws {
-    let data = Data(#"{"height":720,"bitrateMbps":150,"upscaledOutput":"fourK"}"#.utf8)
+    let data = Data(#"{"height":720,"bitrateMbps":300,"upscaledOutput":"fourK"}"#.utf8)
     let decoded = try JSONDecoder().decode(PictureSettings.self, from: data)
-    #expect(decoded.local.bitrateMbps == 100)
+    #expect(decoded.local.bitrateMbps == StreamProfile.bitrateRange.upperBound)
     #expect(decoded.local.automaticBitrate)
     #expect(decoded.local.upscaledOutput == .fullHD)
     #expect(decoded.remote == decoded.local)
@@ -268,7 +268,9 @@ private func delayedConsolePower(_ clock: TestClock<Duration>) -> SettingsClient
     #expect(settings.profile(for: .remote).bitrateMbps == 10)
     #expect(settings.profile(for: .remote).upscaledOutput == .quadHD)
     #expect(settings.profile(for: .remote, ps5: false).height == 720)
-    settings[.local].bitrateMbps = 101
+    settings[.local].bitrateMbps = StreamProfile.bitrateRange.upperBound
+    #expect(try settings.validated() == settings)
+    settings[.local].bitrateMbps = StreamProfile.bitrateRange.upperBound + 1
     #expect(throws: PictureSettingsError.self) {
         try settings.validated()
     }
@@ -299,6 +301,15 @@ private func delayedConsolePower(_ clock: TestClock<Duration>) -> SettingsClient
     #expect(settings.bitrateMbps(for: "pscloud") == 80)
     #expect(try settings.validated() == settings)
     #expect(settings.bitrateMbps(for: "psnow") == 15)
+    // Cloud stays below the console limit
+    var tooHigh = settings
+    tooHigh.psCloudBitrateMbps = StreamProfile.cloudBitrateRange.upperBound + 1
+    #expect(throws: (any Error).self) {
+        try tooHigh.validated()
+    }
+    #expect(StreamBitrates.console.range == StreamProfile.bitrateRange)
+    #expect(StreamBitrates.cloud.range == StreamProfile.cloudBitrateRange)
+    #expect(StreamBitrates.measuredCloud.range == StreamProfile.cloudBitrateRange)
     let legacy = Data(#"{"psCloudHeight":1080,"psCloudBitrateMbps":150}"#.utf8)
     let decoded = try JSONDecoder().decode(CloudPictureSettings.self, from: legacy)
     #expect(decoded.psCloudBitrateMbps == 100)

@@ -129,6 +129,16 @@ public enum StreamBitrates: Equatable, Sendable {
 
     /// The bandwidth PS5 cloud measures at launch.
     case measuredCloud
+
+    /// The bitrates that can be chosen by hand, in megabits per second.
+    public var range: ClosedRange<Int> {
+        switch self {
+        case .console:
+            StreamProfile.bitrateRange
+        case .cloud, .measuredCloud:
+            StreamProfile.cloudBitrateRange
+        }
+    }
 }
 
 /// How a stream starts again with changed launch settings.
