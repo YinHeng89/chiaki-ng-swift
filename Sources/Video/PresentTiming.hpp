@@ -48,6 +48,11 @@ struct FrameStages {
   /// reached the player, before any frames were generated from them; empty
   /// for the frames after them.
   MotionMarks motion{};
+  /// Whether the frame was generated.
+  bool generated{};
+  /// Whether it is a decoded picture repeating the one before, as every second
+  /// one does when a 60 fps stream carries a 30 fps game.
+  bool repeated{};
   /// The order the frame was drawn in, counted from 1.
   std::uint64_t rendered{};
   /// The display tick that took the frame.
@@ -70,8 +75,12 @@ struct PresentTimingSummary {
   double mean_ms{};
   double p95_ms{};
   double best_ms{};
-  /// Gaps between presentations near 8, 17, 25 and 33 or more ms.
+  /// Gaps between presentations near 8, 17, 25 and 33 or more ms, between
+  /// frames showing a new picture: a decoded frame that repeats the one before
+  /// is left out, outside frame generation.
   std::array<std::uint32_t, 4> intervals{};
+  /// Shown frames left out of the intervals for repeating the one before.
+  std::uint32_t repeats{};
   /// Mean milliseconds spent queued, waiting for the render queue, waiting for
   /// the GPU, on the GPU, and from the GPU finishing to the screen; then the
   /// mean distance from the tick to its target time.
@@ -89,6 +98,9 @@ struct PresentTimingSummary {
 class PresentTiming {
  public:
   static constexpr std::size_t window = 300;
+  /// Frames held from one window to the next, more than are reported out of
+  /// order.
+  static constexpr std::size_t held = 4;
 
   /// Records one frame's steps. A frame with no offered or presented time,
   /// such as one that was never shown, is ignored.
@@ -114,24 +126,43 @@ class PresentTiming {
     stage_totals_[3] += span(frame.gpu_start, frame.gpu_end);
     stage_totals_[4] += span(frame.gpu_end, presented);
     stage_totals_[5] += span(frame.ticked, frame.target);
-    if (last_presented_ > 0) {
-      const double gap_ms = (presented - last_presented_) * 1000;
-      const std::size_t bucket = gap_ms < 12.5   ? 0
-                                 : gap_ms < 20.8 ? 1
-                                 : gap_ms < 29.2 ? 2
-                                                 : 3;
-      ++intervals_[bucket];
+    // The gaps are worked out once the window is full, in the order frames
+    // reached the screen, as frames can be reported out of order
+    bool repeated = frame.repeated;
+    for (auto& marked : marked_new_) {
+      if (frame.rendered != 0 && marked == frame.rendered) {
+        repeated = false;
+        marked = 0;
+      }
     }
-    last_presented_ = presented;
+    shown_[shown_count_++] =
+        Shown{frame.rendered, presented, repeated, frame.generated};
     samples_[count_++] = (presented - offered) * 1000;
     if (count_ == window) summarise();
+  }
+
+  /// Marks a frame as showing a new picture, when the drawable before it that
+  /// held one turns out to have been dropped: one noted already, or else the
+  /// next noted with that number. A frame whose gaps were counted already is
+  /// left as it was.
+  void mark_new(std::uint64_t rendered) noexcept {
+    if (rendered == 0) return;
+    for (std::size_t i = 0; i < shown_count_; ++i) {
+      if (shown_[i].rendered == rendered) {
+        shown_[i].repeated = false;
+        return;
+      }
+    }
+    marked_new_[marked_next_++ % marked_new_.size()] = rendered;
   }
 
   /// Forgets the run in progress, as when a stream starts again.
   void reset() noexcept {
     count_ = 0;
+    shown_count_ = 0;
+    marked_new_ = {};
     last_presented_ = 0;
-    intervals_ = {};
+    last_generated_ = 0;
     stage_totals_ = {};
     motion_count_ = 0;
   }
@@ -140,7 +171,52 @@ class PresentTiming {
   auto summary() const noexcept -> PresentTimingSummary { return summary_; }
 
  private:
+  /// Counts the gaps between frames in the order they reached the screen. A
+  /// repeated picture lands soon after the one it repeats and is followed by a
+  /// long gap, which would make evenly shown pictures look uneven, so the gaps
+  /// are between new pictures. While frames are generated every shown frame
+  /// counts, as their pacing is what the gaps show.
+  /// The last frames to reach the screen are held for the next window, with
+  /// which they are sorted, so a frame reported after them is still counted
+  /// in its place.
+  void count_gaps() noexcept {
+    std::sort(shown_.begin(), shown_.begin() + shown_count_,
+              [](const Shown& a, const Shown& b) {
+                return a.presented < b.presented;
+              });
+    const std::size_t counted = shown_count_ > held ? shown_count_ - held : 0;
+    std::array<std::uint32_t, 4> intervals{};
+    std::uint32_t repeats = 0;
+    for (std::size_t i = 0; i < counted; ++i) {
+      const Shown& frame = shown_[i];
+      if (frame.generated)
+        last_generated_ = std::max(last_generated_, frame.presented);
+      const bool generating =
+          last_generated_ > 0 &&
+          frame.presented - last_generated_ < generating_within;
+      if (frame.repeated && !generating) {
+        ++repeats;
+        continue;
+      }
+      if (last_presented_ > 0 && frame.presented > last_presented_) {
+        const double gap_ms = (frame.presented - last_presented_) * 1000;
+        const std::size_t bucket = gap_ms < 12.5   ? 0
+                                   : gap_ms < 20.8 ? 1
+                                   : gap_ms < 29.2 ? 2
+                                                   : 3;
+        ++intervals[bucket];
+      }
+      last_presented_ = std::max(last_presented_, frame.presented);
+    }
+    summary_.intervals = intervals;
+    summary_.repeats = repeats;
+    std::move(shown_.begin() + counted, shown_.begin() + shown_count_,
+              shown_.begin());
+    shown_count_ -= counted;
+  }
+
   void summarise() noexcept {
+    count_gaps();
     double total = 0;
     for (std::size_t i = 0; i < count_; ++i) total += samples_[i];
     std::sort(samples_.begin(), samples_.begin() + count_);
@@ -148,7 +224,6 @@ class PresentTiming {
     summary_.mean_ms = total / static_cast<double>(count_);
     summary_.p95_ms = samples_[(count_ * 95) / 100];
     summary_.best_ms = samples_[0];
-    summary_.intervals = intervals_;
     for (std::size_t i = 0; i < stage_totals_.size(); ++i)
       summary_.stages_ms[i] = stage_totals_[i] / static_cast<double>(count_);
     summary_.motion_mean_ms = 0;
@@ -164,14 +239,32 @@ class PresentTiming {
     }
     motion_count_ = 0;
     count_ = 0;
-    intervals_ = {};
     stage_totals_ = {};
   }
 
   std::array<double, window> samples_{};
   std::size_t count_{};
+  /// How soon after a generated frame a frame still counts as shown while
+  /// frames are generated, in seconds.
+  static constexpr double generating_within = 0.5;
+
+  /// A frame shown in the window in progress.
+  struct Shown {
+    std::uint64_t rendered{};
+    double presented{};
+    bool repeated{};
+    bool generated{};
+  };
+
+  std::array<Shown, window + held> shown_{};
+  std::size_t shown_count_{};
+  /// Frames marked new before they were noted; 0 for none.
+  std::array<std::uint64_t, 8> marked_new_{};
+  std::size_t marked_next_{};
+  /// When the last new picture and the last generated frame counted reached
+  /// the screen, carried from one window to the next.
   double last_presented_{};
-  std::array<std::uint32_t, 4> intervals_{};
+  double last_generated_{};
   std::array<double, 6> stage_totals_{};
   // One per decoded frame, and a window counts presented frames, of which
   // there are fewer than decoded ones only when frames are dropped

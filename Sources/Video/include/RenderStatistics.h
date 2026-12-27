@@ -61,6 +61,8 @@ typedef struct {
   NSUInteger presentIntervals17;
   NSUInteger presentIntervals25;
   NSUInteger presentIntervals33;
+  /// Shown pictures left out of the intervals for repeating the one before.
+  NSUInteger presentRepeats;
   double presentQueuedMilliseconds;
   double presentDispatchMilliseconds;
   double presentGPUWaitMilliseconds;

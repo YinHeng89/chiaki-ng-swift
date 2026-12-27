@@ -63,6 +63,12 @@ typedef struct {
 /// Offers a frame, with when the decoded frame whose motion it is the first to show reached the
 /// player, or 0 for the frames after that one.
 - (void)offer:(CVPixelBufferRef)surface generated:(BOOL)generated motion:(CFTimeInterval)motion;
+/// As above, for a decoded picture that may repeat the one before it, as every second one does when
+/// a 60 fps stream carries a 30 fps game; the health line's intervals leave such pictures out.
+- (void)offer:(CVPixelBufferRef)surface
+    generated:(BOOL)generated
+       motion:(CFTimeInterval)motion
+     repeated:(BOOL)repeated;
 - (void)presentWithoutVideo;
 - (void)close;
 - (CNSurfaceStatistics)statistics;

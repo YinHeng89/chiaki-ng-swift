@@ -219,6 +219,8 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     double presented;
     /// Marks of dropped drawables before it, waiting for it to be reported
     video::MotionMarks waiting;
+    /// Whether a dropped drawable before it held a new picture, which it is then the first to show
+    bool change;
   };
   std::array<ReportedFrame, 64> _reportedFrames;
   id<MTLComputePipelineState> _statisticsPipeline;
@@ -1124,6 +1126,13 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
 }
 
 - (void)offer:(CVPixelBufferRef)surface generated:(BOOL)generated motion:(CFTimeInterval)motion {
+  [self offer:surface generated:generated motion:motion repeated:NO];
+}
+
+- (void)offer:(CVPixelBufferRef)surface
+    generated:(BOOL)generated
+       motion:(CFTimeInterval)motion
+     repeated:(BOOL)repeated {
   video::PixelBuffer retained = video::PixelBuffer::retaining(surface);
   video::PendingFrames::Offer outcome = video::PendingFrames::Offer::queued;
   {
@@ -1131,7 +1140,8 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     if (_closed) {
       return;
     }
-    outcome = _pending.offer(std::move(retained), generated, CACurrentMediaTime(), motion);
+    outcome =
+        _pending.offer(std::move(retained), generated, CACurrentMediaTime(), motion, repeated);
   }
   switch (outcome) {
     case video::PendingFrames::Offer::queued:
@@ -1245,12 +1255,13 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   }
   std::array<double, video::MotionMarks::capacity> late{};
   std::size_t lateCount = 0;
+  std::uint64_t madeNew = 0;
   {
     const std::lock_guard lock(_motionLock);
     const auto entry = [&](std::uint64_t number) -> ReportedFrame & {
       ReportedFrame &found = _reportedFrames[number % _reportedFrames.size()];
       if (found.number != number) {
-        found = ReportedFrame{number, 0, 0, {}};
+        found = ReportedFrame{number, 0, 0, {}, false};
       }
       return found;
     };
@@ -1259,42 +1270,53 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
       reported.state = 2;
       reported.presented = stages.presented;
       stages.motion.add(reported.waiting);
+      stages.repeated = stages.repeated && !reported.change;
       reported.waiting = {};
+      reported.change = false;
     } else {
       reported.state = 1;
       video::MotionMarks marks = stages.motion;
       marks.add(reported.waiting);
+      // A new picture it held is first shown by the next frame shown, as its motion is
+      const bool change = !stages.repeated || reported.change;
       reported.waiting = {};
-      for (std::uint64_t next = frame + 1; !marks.empty() && next <= frame + 63; ++next) {
+      reported.change = false;
+      for (std::uint64_t next = frame + 1; (!marks.empty() || change) && next <= frame + 63;
+           ++next) {
         ReportedFrame &after = entry(next);
         if (after.state == 1) {
           continue;
         }
         if (after.state == 2) {
+          // Already noted, as frames can be reported out of order
           for (const double mark : marks) {
             late[lateCount++] = after.presented - mark;
           }
+          // Its stages may be noted already or only later; the timing takes the mark either way
+          madeNew = change ? next : 0;
         } else {
           after.waiting.add(marks);
+          after.change = after.change || change;
         }
         break;
       }
     }
   }
-  if (lateCount > 0) {
+  if (lateCount > 0 || madeNew > 0) {
     const std::lock_guard lock(_lock);
     for (std::size_t index = 0; index < lateCount; ++index) {
       _presentTiming.note_motion(late[index]);
     }
+    _presentTiming.mark_new(madeNew);
   }
 }
 
-- (void)carryMotion:(const video::MotionMarks &)motion {
-  if (motion.empty()) {
+- (void)carryUnshown:(const video::FrameStages &)stages {
+  if (stages.motion.empty() && stages.repeated) {
     return;
   }
   const std::lock_guard lock(_lock);
-  _pending.carry(motion);
+  _pending.carry(stages.motion, stages.repeated);
 }
 
 - (void)countRejected {
@@ -1310,12 +1332,15 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     BOOL closed = NO;
     {
       const std::lock_guard lock(_lock);
-      taken = _pending.take();
+      taken = _pending.take(started);
       closed = _closed;
     }
     if (!taken || closed) {
       [self finishRender];
       return;
+    }
+    if (taken->skipped > 0) {
+      _replacedFrames.fetch_add(taken->skipped, std::memory_order_relaxed);
     }
     if (!drawable) {
       _noDrawable.fetch_add(1, std::memory_order_relaxed);
@@ -1325,6 +1350,8 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     auto stages = std::make_shared<video::FrameStages>();
     stages->offered = taken->offered;
     stages->motion = taken->motion;
+    stages->generated = taken->generated;
+    stages->repeated = taken->repeated;
     stages->ticked = ticked;
     stages->target = target;
     stages->started = started;
@@ -1361,7 +1388,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   }
   if (!valid) {
     [self countRejected];
-    [self carryMotion:stages->motion];
+    [self carryUnshown:*stages];
     [self finishRender];
     return;
   }
@@ -1370,7 +1397,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   if (yt.iosurface != CVPixelBufferGetIOSurface(surface) ||
       uvt.iosurface != CVPixelBufferGetIOSurface(surface)) {
     [self countRejected];
-    [self carryMotion:stages->motion];
+    [self carryUnshown:*stages];
     [self finishRender];
     return;
   }
@@ -1630,6 +1657,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     result.presentIntervals17 = timing.intervals[1];
     result.presentIntervals25 = timing.intervals[2];
     result.presentIntervals33 = timing.intervals[3];
+    result.presentRepeats = timing.repeats;
     result.presentQueuedMilliseconds = timing.stages_ms[0];
     result.presentDispatchMilliseconds = timing.stages_ms[1];
     result.presentGPUWaitMilliseconds = timing.stages_ms[2];

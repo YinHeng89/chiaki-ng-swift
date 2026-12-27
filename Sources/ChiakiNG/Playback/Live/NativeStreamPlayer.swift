@@ -802,6 +802,7 @@ extension NativeStreamPlayer {
             Int(surface.presentIntervals8), Int(surface.presentIntervals17),
             Int(surface.presentIntervals25), Int(surface.presentIntervals33)
         ]
+        statistics.presentTiming.repeats = Int(surface.presentRepeats)
         statistics.presentTiming.stages = [
             surface.presentQueuedMilliseconds, surface.presentDispatchMilliseconds,
             surface.presentGPUWaitMilliseconds, surface.presentGPUMilliseconds,

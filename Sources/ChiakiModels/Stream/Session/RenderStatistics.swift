@@ -356,8 +356,11 @@ public struct PresentTiming: Equatable, Sendable {
     public var p95Milliseconds = 0.0
     /// The fastest frame, in milliseconds.
     public var bestMilliseconds = 0.0
-    /// Gaps between presentations near 8, 17, 25 and 33 or more milliseconds.
+    /// Gaps between presentations near 8, 17, 25 and 33 or more milliseconds, between frames showing a new picture.
     public var intervals = [0, 0, 0, 0]
+    /// Shown pictures left out of the intervals for repeating the one before, as every second one does when a
+    /// 60 fps stream carries a 30 fps game.
+    public var repeats = 0
     /// Mean milliseconds queued, waiting for the render queue, waiting for the GPU, on the GPU, and from the GPU
     /// finishing to the screen, then from the display tick to the time it asked the frame to be on screen.
     public var stages = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -371,13 +374,17 @@ public struct PresentTiming: Equatable, Sendable {
     public init() {}
 
     /// The log text, in the form "arrival to screen mean 30.2 p95 48.4 best 19.1 ms; intervals 8/17/25/33+ ms:
-    /// 0/299/0/1", then the stages; how far ahead refresh ticks aimed is left out when frames had no ticks.
+    /// 0/299/0/1", with how many repeated pictures were left out of the intervals when any were, then the
+    /// stages; how far ahead refresh ticks aimed is left out when frames had no ticks.
     public var summary: String {
+        let left = repeats > 0
+            ? " (\(repeats) repeated pictures left out)"
+            : ""
         let text = String(
-            format: "arrival to screen mean %.1f p95 %.1f best %.1f ms; intervals 8/17/25/33+ ms: %@; "
+            format: "arrival to screen mean %.1f p95 %.1f best %.1f ms; intervals 8/17/25/33+ ms: %@%@; "
                 + "stages queued %.1f, render queue %.1f, GPU wait %.1f, GPU %.1f, to screen %.1f ms",
             meanMilliseconds, p95Milliseconds, bestMilliseconds,
-            intervals.map(String.init).joined(separator: "/"),
+            intervals.map(String.init).joined(separator: "/"), left,
             stages[0], stages[1], stages[2], stages[3], stages[4]
         )
         let ticks = stages[5] > 0

@@ -111,6 +111,10 @@ struct CNHapticPath {
 /// When a decoded frame reached the player, attached to it and copied to the frames generated
 /// toward it.
 static CFStringRef const CNArrivedAttachment = CFSTR("CNArrivedTime");
+/// Marks a decoded picture repeating the one before it. Not passed to frames generated from it, and
+/// read from each frame shown, since the interpolator can show a frame through a later one's
+/// handler.
+static CFStringRef const CNRepeatedAttachment = CFSTR("CNRepeatedPicture");
 
 @implementation CNDatacenterOffer
 - (instancetype)initWithEntry:(const libchiaking::play::DatacenterOffer::Entry &)entry
@@ -1968,17 +1972,12 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
 /// Compares a decoded picture with the one before it, and reports once a stream when every second
 /// picture of a 60 fps stream kept repeating the one before for several checks in a row. A picture
 /// repeats when the two differ by less than a step in 256 on average; only a repeat that follows a
-/// picture that moved counts, so a still scene, where every picture repeats, does not.
-- (void)notePicture:(CVPixelBufferRef)surface {
-  if (_sourceFrameRate != 60 || CVPixelBufferGetPlaneCount(surface) < 1) {
-    return;
-  }
-  os_unfair_lock_lock(&_pictureLock);
-  const BOOL done = _halfRateReported;
-  os_unfair_lock_unlock(&_pictureLock);
-  if (done ||
+/// picture that moved counts, so a still scene, where every picture repeats, does not. Returns
+/// whether this picture is such a repeat, showing nothing new.
+- (BOOL)notePicture:(CVPixelBufferRef)surface {
+  if (CVPixelBufferGetPlaneCount(surface) < 1 ||
       CVPixelBufferLockBaseAddress(surface, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
-    return;
+    return NO;
   }
   const OSType format = CVPixelBufferGetPixelFormatType(surface);
   const BOOL wide = format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ||
@@ -2003,6 +2002,7 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
   }
   CVPixelBufferUnlockBaseAddress(surface, kCVPixelBufferLock_ReadOnly);
   BOOL report = NO;
+  BOOL repeatsMoved = NO;
   os_unfair_lock_lock(&_pictureLock);
   if (_hasPicture) {
     unsigned difference = 0;
@@ -2010,9 +2010,12 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
       difference += static_cast<unsigned>(std::abs(picture[index] - _picture[index]));
     }
     const BOOL repeated = difference < CNPicturePoints;
-    _alternateRepeats += repeated && !_previousRepeated ? 1 : 0;
+    repeatsMoved = repeated && !_previousRepeated;
     _previousRepeated = repeated;
-    if (++_checkedPictures == CNPictureCheckLength) {
+    // A 30 fps game is looked for in 60 fps streams only, until it is found
+    const BOOL checking = _sourceFrameRate == 60 && !_halfRateReported;
+    _alternateRepeats += checking && repeatsMoved ? 1 : 0;
+    if (checking && ++_checkedPictures == CNPictureCheckLength) {
       // Every second picture of a 30 fps game repeats: allow for a few that do not
       const BOOL halfRate = _alternateRepeats * 5 >= CNPictureCheckLength * 2;
       _halfRateChecks = halfRate ? _halfRateChecks + 1 : 0;
@@ -2035,6 +2038,7 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
       }
     }];
   }
+  return repeatsMoved;
 }
 - (void)setFrameGenerationStarted:(void (^)(void))started {
   void (^copied)(void) = [started copy];
@@ -2051,7 +2055,7 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
   return started;
 }
 - (void)presentSurface:(CVPixelBufferRef)surface {
-  [self notePicture:surface];
+  const BOOL repeated = [self notePicture:surface];
   CNVideoSurface *videoSurface = _surface;
   os_unfair_lock_lock(&_startedLock);
   std::shared_ptr<std::atomic<bool>> shown = _generationShown;
@@ -2059,10 +2063,19 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
   os_unfair_lock_unlock(&_startedLock);
   // The frame carries when it arrived, and frames generated toward it copy it, so whichever
   // handler shows them, the first shown with a new arrival time is the first to show its motion
-  const double arrived = CACurrentMediaTime();
-  CFNumberRef arrival = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &arrived);
-  CVBufferSetAttachment(surface, CNArrivedAttachment, arrival, kCVAttachmentMode_ShouldPropagate);
-  CFRelease(arrival);
+  // A repeated picture shows no new motion, so it carries no arrival time, and neither do the
+  // frames generated toward it
+  if (repeated) {
+    CVBufferRemoveAttachment(surface, CNArrivedAttachment);
+    CVBufferSetAttachment(surface, CNRepeatedAttachment, kCFBooleanTrue,
+                          kCVAttachmentMode_ShouldNotPropagate);
+  } else {
+    CVBufferRemoveAttachment(surface, CNRepeatedAttachment);
+    const double arrived = CACurrentMediaTime();
+    CFNumberRef arrival = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &arrived);
+    CVBufferSetAttachment(surface, CNArrivedAttachment, arrival, kCVAttachmentMode_ShouldPropagate);
+    CFRelease(arrival);
+  }
   std::shared_ptr<std::atomic<double>> lastMotion = _lastMotion;
   [_frameInterpolation offer:surface
                      handler:^(CVPixelBufferRef output, BOOL generated) {
@@ -2078,7 +2091,19 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
                        while (motion > last && !lastMotion->compare_exchange_weak(last, motion)) {
                        }
                        const BOOL first = motion > last;
-                       [videoSurface offer:output generated:generated motion:first ? motion : 0];
+                       BOOL repeated = NO;
+                       if (!generated) {
+                         CFTypeRef mark =
+                             CVBufferCopyAttachment(output, CNRepeatedAttachment, NULL);
+                         repeated = mark == kCFBooleanTrue;
+                         if (mark) {
+                           CFRelease(mark);
+                         }
+                       }
+                       [videoSurface offer:output
+                                 generated:generated
+                                    motion:first ? motion : 0
+                                  repeated:repeated];
                        if (generated && started && shown && !shown->exchange(true)) {
                          dispatch_async(dispatch_get_main_queue(), started);
                        }

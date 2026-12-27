@@ -6,6 +6,9 @@ output="$project_dir/.build/native-video-probe"
 mkdir -p "$output"
 xcrun clang -std=c17 -Wall -Wextra -Werror -I Sources/Video Tests/Native/NativeVideoTests/decoder-state.c -o "$output/state-test"
 "$output/state-test"
+xcrun clang++ -std=gnu++2b -Wall -Wextra -Werror -I Sources/Video Tests/Native/NativeVideoTests/pending-frames.cpp \
+    -framework CoreFoundation -framework CoreVideo -o "$output/pending-frames-test"
+"$output/pending-frames-test"
 xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations -O2 \
     -I Sources/Video/include -I Sources/Video Sources/Video/VideoDecoderClient.m Sources/Video/AnnexBSample.m Tools/NativeVideoProbe/main.m \
     -framework Foundation -framework AVFoundation -framework VideoToolbox -framework CoreMedia \
