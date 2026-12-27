@@ -102,6 +102,10 @@ enum StreamMenuControl: Hashable {
     case streamTouchpadClickOnly
     /// The choice of the stream's own frame rate or a generated one.
     case pictureGenerated
+    /// The V-Sync toggle, on a Mac.
+    case pictureVsync
+    /// The choice of showing frames as they arrive or paced to the refresh.
+    case pictureFrameDelivery
     /// The picker for the upscaled output resolution.
     case pictureOutput
     /// The picker that chooses the upscaling algorithm.
@@ -140,6 +144,8 @@ enum StreamMenuControl: Hashable {
     case diagnosticsGlass(String)
     /// One diagnostics overlay layout, identified by its raw value.
     case diagnosticsLayout(String)
+    /// The switch that draws the diagnostics overlay into the picture.
+    case diagnosticsInPicture
     /// One video analysis mode, identified by its raw value.
     case videoAnalysis(String)
     /// The button that moves the HDR heatmap's brightness marker by controller.
@@ -256,6 +262,8 @@ struct StreamMenuPanelContent: View {
     @Binding var diagnosticsGlass: StreamDiagnosticsAppearance.Glass
     /// The diagnostics overlay layout chosen in the Statistics panel.
     @Binding var diagnosticsLayout: StreamDiagnosticsAppearance.Layout
+    /// Whether the player draws the diagnostics overlay into the picture, chosen in the Statistics panel.
+    var diagnosticsInPicture: Binding<Bool> = .constant(false)
     /// The video analysis mode chosen in the Statistics panel.
     @Binding var videoAnalysis: StreamVideoAnalysisMode
     /// The connection tips topic chosen in the Statistics panel.
@@ -384,6 +392,7 @@ struct StreamMenuPanelContent: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            timingControls
             StreamMenuDropdown(
                 title: .playbackMenuPictureUpscaledOutput,
                 options: UpscaledOutput.available(for: configuration.nativeHeight),
@@ -413,6 +422,55 @@ struct StreamMenuPanelContent: View {
                 focusedControl: focusedControl
             )
         }
+    }
+
+    /// V-Sync, on a Mac, and the frame delivery, which applies only while V-Sync is on and shows Lowest
+    /// latency while it is off, keeping the saved choice for when it comes back on.
+    @ViewBuilder private var timingControls: some View {
+        if let vsync = configuration.vsync {
+            focused(
+                Toggle(
+                    .settingsPictureVsync,
+                    isOn: Binding(
+                        get: { vsync },
+                        set: { configuration.vsync = $0 }
+                    )
+                ),
+                target: .pictureVsync,
+                highlight: false
+            )
+        }
+        if let framePacing = configuration.framePacing {
+            StreamMenuDropdown(
+                title: .settingsPictureFrameDelivery,
+                options: [false, true],
+                optionTitle: {
+                    $0
+                        ? .settingsPictureFrameDeliverySmoother
+                        : .settingsPictureFrameDeliveryLowestLatency
+                },
+                selection: Binding(
+                    get: { framePacing && configuration.vsync != false },
+                    set: { configuration.framePacing = $0 }
+                ),
+                target: .pictureFrameDelivery,
+                focus: focus,
+                focused: focusedControl == .pictureFrameDelivery
+            )
+            .disabled(configuration.vsync == false)
+        }
+        if generating, configuration.framePacing != nil {
+            Text(.playbackMenuPictureTimingFrameGeneration)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Whether frame generation is turned on. Generated frames always wait for the refresh and are paced, whatever
+    /// V-Sync and the frame delivery say; both still apply whenever frames are not generated, as after stepping
+    /// down past every rate, so they stay available with a note.
+    private var generating: Bool {
+        frameGenerationEligible && configuration.presentationFrameRate == .generated120
     }
 
     private var frameGenerationNote: LocalizedStringResource {
@@ -458,6 +516,15 @@ struct StreamMenuPanelContent: View {
                 focusedControl: focusedControl,
                 control: { .diagnosticsLayout($0.rawValue) }
             )
+            focused(
+                Toggle(.playbackMenuStatisticsInPicture, isOn: diagnosticsInPicture),
+                target: .diagnosticsInPicture,
+                highlight: false
+            )
+            Text(.playbackMenuStatisticsInPictureDetail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             StreamMenuChoiceRow(
                 options: StreamVideoAnalysisMode.allCases,
                 title: { $0.title },

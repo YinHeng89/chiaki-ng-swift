@@ -315,6 +315,16 @@ extension StreamSessionClient {
     ///
     /// - Parameter controls: The one set of player controls.
     /// - Returns: A copy whose player and diagnostics operations reach the live player.
+    /// Tells the current player where the statistics show.
+    ///
+    /// - Parameter placement: Where they show.
+    /// - Returns: Whether the player draws them into the picture.
+    @MainActor private static func applyStatistics(_ placement: StreamStatisticsPlacement) -> Bool {
+        @Dependency(\.streamLeases) var streamLeases
+        let leases = streamLeases
+        return (leases.current?.player as? NativeStreamPlayer)?.applyStatistics(placement) ?? false
+    }
+
     func controlling(_ controls: StreamPlayerControls) -> Self {
         var client = self
         client.measureLight = { measures in
@@ -375,6 +385,7 @@ extension StreamSessionClient {
             let leases = streamLeases
             (leases.current?.player as? NativeStreamPlayer)?.applyVideoAnalysis(mode)
         }
+        client.applyStatisticsPlacement = Self.applyStatistics
         client.loadDiagnosticsAppearance = {
             @Dependency(\.accountService) var accountService
             return try await accountService.storage().settings.value(SettingKeys.streamDiagnostics)

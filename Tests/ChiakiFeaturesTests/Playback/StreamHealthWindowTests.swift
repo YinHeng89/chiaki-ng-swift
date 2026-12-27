@@ -231,6 +231,20 @@ import Testing
     #expect(!window.report(stats, controller: "pad", at: 15).message.contains("arrival to screen"))
 }
 
+@Test func streamHealthAddsTheTimeToTheFirstFrameShowingNewMotion() {
+    var window = StreamHealthWindow()
+    var stats = RenderStatistics()
+    stats.presentTiming.sequence = 1
+    stats.presentTiming.meanMilliseconds = 60
+    #expect(!window.report(stats, controller: "pad", at: 5).message.contains("first motion"))
+    stats.presentTiming.sequence = 2
+    stats.presentTiming.firstMotionMeanMilliseconds = 71.25
+    stats.presentTiming.firstMotionP95Milliseconds = 80.5
+    #expect(window.report(stats, controller: "pad", at: 10).message.contains(
+        "first motion mean 71.2 p95 80.5 ms"
+    ))
+}
+
 @Test func streamHealthSaysHowFramesReachTheScreen() {
     var window = StreamHealthWindow()
     var stats = RenderStatistics()
@@ -278,4 +292,35 @@ import Testing
     stats.frameGenerationSupported = false
     let unsupported = window.report(stats, controller: "pad", at: 10)
     #expect(unsupported.message.contains("frame generation not supported on this device"))
+}
+
+@Test func streamHealthSaysWhenStatisticsOverThePictureMakeTheTimesReadHigher() {
+    var window = StreamHealthWindow()
+    var stats = RenderStatistics()
+    stats.presentation = .immediate
+    #expect(!window.report(stats, controller: "pad", at: 5).message.contains("statistics over the picture"))
+    stats.statisticsOverPicture = true
+    #expect(window.report(stats, controller: "pad", at: 10).message.contains(
+        "frames shown on arrival without V-Sync (statistics over the picture"
+    ))
+    #expect(window.report(stats, controller: "pad", at: 15).message.contains("about 10 ms higher"))
+    stats.presentation = .synced
+    #expect(window.report(stats, controller: "pad", at: 20).message.contains("a few milliseconds higher"))
+    stats.presentation = .paced
+    stats.presentationFrameRate = 60
+    #expect(window.report(stats, controller: "pad", at: 25).message.contains(
+        "paced to refresh ticks at 60 fps (statistics over the picture"
+    ))
+}
+
+@Test func streamHealthSaysWhenAWindowMakesTheTimesReadHigher() {
+    var window = StreamHealthWindow()
+    var stats = RenderStatistics()
+    stats.presentation = .synced
+    #expect(!window.report(stats, controller: "pad", at: 5).message.contains("in a window"))
+    stats.windowed = true
+    stats.statisticsOverPicture = true
+    let message = window.report(stats, controller: "pad", at: 10).message
+    #expect(message.contains("frames shown on arrival at the next refresh (in a window"))
+    #expect(!message.contains("statistics over the picture"))
 }

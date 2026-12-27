@@ -22,6 +22,7 @@
 #include <mutex>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #import "LightLevelWindow.hpp"
 #import "Owned.hpp"
@@ -205,6 +206,37 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   std::atomic<NSInteger> _ticksPerFrame;
   // When the last frame taken while paced is to reach the screen, guarded by _lock
   CFTimeInterval _lastFrameTarget;
+  // Frames drawn so far, numbering each, on the render queue
+  std::uint64_t _renderedFrames;
+  // Guarded by _motionLock: the motion a drawable the system dropped was the first to show and
+  // that drawable's number, for the next one drawn after it to reach the screen, and the number of
+  // the latest drawn to reach it. Presented handlers need not run in the order frames were drawn
+  std::mutex _motionLock;
+  struct ReportedFrame {
+    std::uint64_t number;
+    /// 0 not reported yet, 1 dropped, 2 shown
+    int state;
+    double presented;
+    /// Marks of dropped drawables before it, waiting for it to be reported
+    video::MotionMarks waiting;
+  };
+  std::array<ReportedFrame, 64> _reportedFrames;
+  id<MTLComputePipelineState> _statisticsPipeline;
+  /// The statistics drawn into the picture and where, from 0 to 1 with the origin at the top left;
+  /// under _lock, and the image only on the main thread.
+  id<MTLTexture> _statisticsTexture;
+  CGRect _statisticsRect;
+  video::Owned<CGImageRef> _statisticsImage;
+  std::atomic<bool> _statisticsOverPicture;
+  /// Where the statistics show, in window coordinates with the origin at the top left; main thread.
+  CGRect _statisticsWindowFrame;
+  /// When a frame was last drawn, in CACurrentMediaTime seconds.
+  std::atomic<double> _lastDrawn;
+  id _fullScreenEntered;
+  id _fullScreenExited;
+  /// Set on the main thread whenever the view is laid out, which a change to or from full screen
+  /// does.
+  std::atomic<bool> _windowed;
   std::atomic<NSInteger> _presentationMode;
   // Guarded by _lock: a display link is attached to the layer, so nextDrawable must not be called.
   BOOL _linkAttached;
@@ -390,6 +422,10 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   _clampPipeline =
       [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"clamp_highlights"]
                                             error:&error];
+  // Without it the statistics only show over the picture
+  _statisticsPipeline =
+      [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"blend_statistics"]
+                                            error:nil];
   if ([device supportsFamily:MTLGPUFamilyApple7] || [device supportsFamily:MTLGPUFamilyMac2]) {
     _lightPipeline =
         [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"light_levels"]
@@ -495,6 +531,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
       return;
     }
     _presentationMode.store(mode, std::memory_order_relaxed);
+    _pending.set_paced(mode == CNPresentationModePaced);
   }
 #if TARGET_OS_OSX
   _metal.displaySyncEnabled = mode != CNPresentationModeImmediate;
@@ -503,8 +540,33 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   // The render queue is where nextDrawable is called, so attaching or removing the display link
   // there never overlaps a drawable request.
   dispatch_async(_renderQueue, ^{
+    // Before attaching the display link and after removing it, so the count never changes under it
+    [self matchDrawablesToMode];
     [self attachDisplayLinkIfPaced];
+    [self matchDrawablesToMode];
   });
+}
+
+/// Without V-Sync on the Mac the system holds a drawable until its next refresh whenever it
+/// composites the window, as it does for a window or anything drawn over the picture, and a frame
+/// arriving meanwhile would wait for one to come back. One spare lets it be drawn at once. With
+/// V-Sync a spare would only let a second frame queue for the refresh behind the first, and paced
+/// to the display link one is asked for per refresh, so both keep two. Only on the render queue,
+/// where drawables are asked for.
+- (void)matchDrawablesToMode {
+  NSUInteger drawables = 2;
+#if TARGET_OS_OSX
+  {
+    const std::lock_guard lock(_lock);
+    if (_presentationMode.load(std::memory_order_relaxed) == CNPresentationModeImmediate &&
+        _displayLink == nil) {
+      drawables = 3;
+    }
+  }
+#endif
+  if (_metal.maximumDrawableCount != drawables) {
+    _metal.maximumDrawableCount = drawables;
+  }
 }
 
 /// Starts or stops the display link to match the presentation mode. Runs on the render queue.
@@ -677,10 +739,188 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   return CGRectMake(centre.x - radius, centre.y - radius, radius * 2, radius * 2);
 }
 
+- (BOOL)setStatisticsImage:(CGImageRef)image windowFrame:(CGRect)frame {
+  id<MTLTexture> texture = nil;
+  if (image && !CGRectIsEmpty(frame)) {
+    {
+      const std::lock_guard lock(_lock);
+      texture = _statisticsTexture;
+    }
+    if (!texture || image != _statisticsImage.get()) {
+      texture = [self statisticsTextureFrom:image];
+      _statisticsImage =
+          texture ? video::Owned<CGImageRef>::retaining(image) : video::Owned<CGImageRef>{};
+    }
+  } else {
+    _statisticsImage = video::Owned<CGImageRef>{};
+  }
+  _statisticsWindowFrame = texture ? frame : CGRectNull;
+  {
+    const std::lock_guard lock(_lock);
+    _statisticsTexture = texture;
+  }
+  const BOOL fits = [self placeStatisticsDeciding:YES];
+  // Only frames drawn show them, so none drawn for a moment, as with the video off or stalled,
+  // leaves them to show over the picture
+  const double sinceDrawn = CACurrentMediaTime() - _lastDrawn.load(std::memory_order_relaxed);
+  return texture && fits && sinceDrawn < 0.5;
+}
+
+/// Where the statistics show in the picture, from 0 to 1 with the origin at the top left, worked
+/// out again whenever the view is laid out, since the same window frame lands elsewhere in a
+/// picture that was resized or moved. Only drawn wholly inside the picture: past its edge, over
+/// bars beside it, they would show away from where they are dragged, so they show over the picture.
+/// A layout that finds they no longer fit keeps the last place until the next image decides, since
+/// only then does the overlay learn it; returns whether they fit.
+- (BOOL)placeStatisticsDeciding:(BOOL)deciding {
+  CGRect rect = CGRectNull;
+  const CGRect frame = _statisticsWindowFrame;
+  const CGSize size = self.bounds.size;
+  if (!CGRectIsNull(frame) && self.window && size.width > 0 && size.height > 0) {
+#if TARGET_OS_OSX
+    // AppKit's window coordinates start at the bottom left
+    CGRect flipped = frame;
+    flipped.origin.y = NSHeight(self.window.contentView.bounds) - CGRectGetMaxY(frame);
+    const CGRect local = [self convertRect:flipped fromView:nil];
+    const CGFloat top = self.isFlipped ? local.origin.y : size.height - CGRectGetMaxY(local);
+#else
+    const CGRect local = [self convertRect:frame fromView:nil];
+    const CGFloat top = local.origin.y;
+#endif
+    const CGFloat width = local.size.width / size.width;
+    const CGFloat height = local.size.height / size.height;
+    const CGRect placed = CGRectMake(local.origin.x / size.width, top / size.height, width, height);
+    // Half a point of slack, so a panel laid out against the picture's edge still fits
+    const CGRect picture =
+        CGRectInset(CGRectMake(0, 0, 1, 1), -0.5 / size.width, -0.5 / size.height);
+    if (CGRectContainsRect(picture, placed)) {
+      rect = placed;
+    }
+  }
+  const std::lock_guard lock(_lock);
+  if (!_statisticsTexture) {
+    _statisticsRect = CGRectNull;
+  } else if (deciding || !CGRectIsNull(rect)) {
+    _statisticsRect = rect;
+  }
+  return !CGRectIsNull(rect) && _statisticsTexture;
+}
+
+/// The image as a texture the blend reads in linear light: drawn into 8-bit sRGB with its alpha
+/// premultiplied, which an sRGB texture format turns linear when sampled.
+- (nullable id<MTLTexture>)statisticsTextureFrom:(CGImageRef)image {
+  const std::size_t width = CGImageGetWidth(image);
+  const std::size_t height = CGImageGetHeight(image);
+  if (!_statisticsPipeline || width == 0 || height == 0 || width > 8192 || height > 8192) {
+    return nil;
+  }
+  MTLTextureDescriptor *descriptor =
+      [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB
+                                                         width:width
+                                                        height:height
+                                                     mipmapped:NO];
+  descriptor.usage = MTLTextureUsageShaderRead;
+  id<MTLTexture> texture = [_device newTextureWithDescriptor:descriptor];
+  const auto space =
+      video::Owned<CGColorSpaceRef>::adopting(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
+  const std::size_t row = width * 4;
+  std::vector<std::uint8_t> pixels(row * height);
+  const auto context = video::Owned<CGContextRef>::adopting(
+      CGBitmapContextCreate(pixels.data(), width, height, 8, row, space.get(),
+                            kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little));
+  if (!texture || !context) {
+    return nil;
+  }
+  CGContextDrawImage(context.get(), CGRectMake(0, 0, width, height), image);
+  [texture replaceRegion:MTLRegionMake2D(0, 0, width, height)
+             mipmapLevel:0
+               withBytes:pixels.data()
+             bytesPerRow:row];
+  return texture;
+}
+
+- (void)setStatisticsOverPicture:(BOOL)over {
+  _statisticsOverPicture.store(over, std::memory_order_relaxed);
+}
+
+- (BOOL)statisticsOverPicture {
+  return _statisticsOverPicture.load(std::memory_order_relaxed);
+}
+
+/// Draws the statistics over the finished picture, on the GPU after everything else.
+- (void)encodeStatisticsInto:(id<MTLTexture>)output command:(id<MTLCommandBuffer>)command {
+  id<MTLTexture> texture;
+  CGRect rect;
+  {
+    const std::lock_guard lock(_lock);
+    texture = _statisticsTexture;
+    rect = _statisticsRect;
+  }
+  if (!texture || CGRectIsNull(rect)) {
+    return;
+  }
+  const double width = output.width;
+  const double height = output.height;
+  const double left = std::clamp(rect.origin.x * width, 0.0, width);
+  const double top = std::clamp(rect.origin.y * height, 0.0, height);
+  const double right = std::clamp(CGRectGetMaxX(rect) * width, 0.0, width);
+  const double bottom = std::clamp(CGRectGetMaxY(rect) * height, 0.0, height);
+  if (right - left < 1 || bottom - top < 1) {
+    return;
+  }
+  struct {
+    float origin[2];
+    float size[2];
+    std::uint32_t first[2];
+  } place = {
+      {static_cast<float>(rect.origin.x * width), static_cast<float>(rect.origin.y * height)},
+      {static_cast<float>(rect.size.width * width), static_cast<float>(rect.size.height * height)},
+      {static_cast<std::uint32_t>(left), static_cast<std::uint32_t>(top)}};
+  id<MTLComputeCommandEncoder> blend = [command computeCommandEncoder];
+  [blend setComputePipelineState:_statisticsPipeline];
+  [blend setTexture:texture atIndex:0];
+  [blend setTexture:output atIndex:1];
+  [blend setBytes:&place length:sizeof place atIndex:0];
+  [blend dispatchThreads:MTLSizeMake(static_cast<NSUInteger>(right - std::floor(left)),
+                                     static_cast<NSUInteger>(bottom - std::floor(top)), 1)
+      threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+  [blend endEncoding];
+}
+
 #if TARGET_OS_OSX
 - (void)viewDidMoveToWindow {
   [super viewDidMoveToWindow];
   self.window.acceptsMouseMovedEvents = YES;
+  [self noteWindowed];
+  // The last layout of a change to or from full screen can come before the window's style says so
+  NSNotificationCenter *centre = NSNotificationCenter.defaultCenter;
+  if (_fullScreenEntered) {
+    [centre removeObserver:_fullScreenEntered];
+    [centre removeObserver:_fullScreenExited];
+    _fullScreenEntered = nil;
+    _fullScreenExited = nil;
+  }
+  if (!self.window) {
+    return;
+  }
+  __weak CNVideoSurface *weakSelf = self;
+  void (^note)(NSNotification *) = ^(NSNotification *) {
+    [weakSelf noteWindowed];
+  };
+  _fullScreenEntered = [centre addObserverForName:NSWindowDidEnterFullScreenNotification
+                                           object:self.window
+                                            queue:NSOperationQueue.mainQueue
+                                       usingBlock:note];
+  _fullScreenExited = [centre addObserverForName:NSWindowDidExitFullScreenNotification
+                                          object:self.window
+                                           queue:NSOperationQueue.mainQueue
+                                      usingBlock:note];
+}
+
+- (void)noteWindowed {
+  NSWindow *window = self.window;
+  _windowed.store(window && (window.styleMask & NSWindowStyleMaskFullScreen) == 0,
+                  std::memory_order_relaxed);
 }
 
 - (void)updateTrackingAreas {
@@ -862,6 +1102,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
 #if TARGET_OS_OSX
 - (void)layout {
   [super layout];
+  [self noteWindowed];
   CGFloat scale = self.window.backingScaleFactor ?: 1;
 #else
 - (void)layoutSubviews {
@@ -875,9 +1116,14 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     _metal.drawableSize = CGSizeMake(std::max<CGFloat>(1, self.bounds.size.width * scale),
                                      std::max<CGFloat>(1, self.bounds.size.height * scale));
   }
+  [self placeStatisticsDeciding:NO];
 }
 
 - (void)offer:(CVPixelBufferRef)surface generated:(BOOL)generated {
+  [self offer:surface generated:generated motion:0];
+}
+
+- (void)offer:(CVPixelBufferRef)surface generated:(BOOL)generated motion:(CFTimeInterval)motion {
   video::PixelBuffer retained = video::PixelBuffer::retaining(surface);
   video::PendingFrames::Offer outcome = video::PendingFrames::Offer::queued;
   {
@@ -885,7 +1131,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     if (_closed) {
       return;
     }
-    outcome = _pending.offer(std::move(retained), generated, CACurrentMediaTime());
+    outcome = _pending.offer(std::move(retained), generated, CACurrentMediaTime(), motion);
   }
   switch (outcome) {
     case video::PendingFrames::Offer::queued:
@@ -986,6 +1232,71 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   [self renderOnArrival];
 }
 
+/// Passes the motion a frame that was never shown was the first to show on to the next frame
+/// offered.
+/// Dropped by the system, the motion a drawable was the first to show is first shown by the next
+/// frame drawn after it that reaches the screen. Reports can come in any order, so the marks walk
+/// forward past drawables already reported dropped, wait at one not reported yet, and give a
+/// sample straight away at one already reported shown.
+- (void)passDroppedMotion:(video::FrameStages &)stages {
+  const std::uint64_t frame = stages.rendered;
+  if (frame == 0) {
+    return;
+  }
+  std::array<double, video::MotionMarks::capacity> late{};
+  std::size_t lateCount = 0;
+  {
+    const std::lock_guard lock(_motionLock);
+    const auto entry = [&](std::uint64_t number) -> ReportedFrame & {
+      ReportedFrame &found = _reportedFrames[number % _reportedFrames.size()];
+      if (found.number != number) {
+        found = ReportedFrame{number, 0, 0, {}};
+      }
+      return found;
+    };
+    ReportedFrame &reported = entry(frame);
+    if (stages.presented > 0) {
+      reported.state = 2;
+      reported.presented = stages.presented;
+      stages.motion.add(reported.waiting);
+      reported.waiting = {};
+    } else {
+      reported.state = 1;
+      video::MotionMarks marks = stages.motion;
+      marks.add(reported.waiting);
+      reported.waiting = {};
+      for (std::uint64_t next = frame + 1; !marks.empty() && next <= frame + 63; ++next) {
+        ReportedFrame &after = entry(next);
+        if (after.state == 1) {
+          continue;
+        }
+        if (after.state == 2) {
+          for (const double mark : marks) {
+            late[lateCount++] = after.presented - mark;
+          }
+        } else {
+          after.waiting.add(marks);
+        }
+        break;
+      }
+    }
+  }
+  if (lateCount > 0) {
+    const std::lock_guard lock(_lock);
+    for (std::size_t index = 0; index < lateCount; ++index) {
+      _presentTiming.note_motion(late[index]);
+    }
+  }
+}
+
+- (void)carryMotion:(const video::MotionMarks &)motion {
+  if (motion.empty()) {
+    return;
+  }
+  const std::lock_guard lock(_lock);
+  _pending.carry(motion);
+}
+
 - (void)countRejected {
   _rejected.fetch_add(1, std::memory_order_relaxed);
 }
@@ -1013,6 +1324,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     os_signpost_interval_begin(_signposts, signpost, "Encode");
     auto stages = std::make_shared<video::FrameStages>();
     stages->offered = taken->offered;
+    stages->motion = taken->motion;
     stages->ticked = ticked;
     stages->target = target;
     stages->started = started;
@@ -1049,6 +1361,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   }
   if (!valid) {
     [self countRejected];
+    [self carryMotion:stages->motion];
     [self finishRender];
     return;
   }
@@ -1057,6 +1370,7 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   if (yt.iosurface != CVPixelBufferGetIOSurface(surface) ||
       uvt.iosurface != CVPixelBufferGetIOSurface(surface)) {
     [self countRejected];
+    [self carryMotion:stages->motion];
     [self finishRender];
     return;
   }
@@ -1194,14 +1508,20 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     }
   }
 #endif
+  [self encodeStatisticsInto:finalOutput command:command];
+  _lastDrawn.store(CACurrentMediaTime(), std::memory_order_relaxed);
 #if TARGET_OS_SIMULATOR
   [command addScheduledHandler:^(id<MTLCommandBuffer> scheduled) {
     [self notePresented];
   }];
 #else
+  // Numbered once it is sure to reach a presented handler, so a frame rejected before this leaves
+  // no gap between a dropped drawable and the next one shown
+  stages->rendered = ++_renderedFrames;
   [drawable addPresentedHandler:^(id<MTLDrawable> presented) {
     [self notePresented];
     stages->presented = presented.presentedTime;
+    [self passDroppedMotion:*stages];
     if (parts->fetch_add(1) == 1) {
       [self noteStages:*stages];
     }
@@ -1316,7 +1636,11 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
     result.presentGPUMilliseconds = timing.stages_ms[3];
     result.presentToScreenMilliseconds = timing.stages_ms[4];
     result.presentTargetMilliseconds = timing.stages_ms[5];
+    result.presentMotionMeanMilliseconds = timing.motion_mean_ms;
+    result.presentMotionP95Milliseconds = timing.motion_p95_ms;
   }
+  result.statisticsOverPicture = _statisticsOverPicture.load(std::memory_order_relaxed);
+  result.windowed = _windowed.load(std::memory_order_relaxed);
   result.presentationFrameRate = self.presentationFrameRate;
   result.presentationMode = self.presentationMode;
   result.width = self.bounds.size.width;

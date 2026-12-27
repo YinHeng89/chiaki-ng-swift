@@ -100,6 +100,12 @@ extension StreamMenuOverlay {
         if frameGenerationEligible {
             controls.append(.pictureGenerated)
         }
+        if store.draft.vsync != nil {
+            controls.append(.pictureVsync)
+        }
+        if store.draft.framePacing != nil, store.draft.vsync != false {
+            controls.append(.pictureFrameDelivery)
+        }
         controls.append(.pictureOutput)
         if store.draft.upscaledOutput != .disabled {
             controls.append(.pictureUpscaler)
@@ -224,8 +230,8 @@ extension StreamMenuOverlay {
         }
     }
 
-    /// The Statistics panel's rows, from top to bottom: overlay level, glass, layout, video analysis, Measure
-    /// brightness while the HDR heatmap shows, and the connection tips topics.
+    /// The Statistics panel's rows, from top to bottom: overlay level, glass, layout, drawing into the picture,
+    /// video analysis, Measure brightness while the HDR heatmap shows, and the connection tips topics.
     var statisticsRows: [[StreamMenuControl]] {
         [
             StreamDiagnosticsAppearance.Level.offered(fullFits: !layout.isShort).map {
@@ -237,6 +243,7 @@ extension StreamMenuOverlay {
             StreamDiagnosticsAppearance.Layout.allCases.map {
                 .diagnosticsLayout($0.rawValue)
             },
+            [.diagnosticsInPicture],
             StreamVideoAnalysisMode.allCases.map {
                 .videoAnalysis($0.rawValue)
             }

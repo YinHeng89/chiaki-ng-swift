@@ -794,6 +794,20 @@ extension StreamDiagnosticsReport {
             ), at: 3)
             rows.append(Row(.playbackDiagnosticsRowGeneratedDrops, counter(stats.generatedDrops)))
         }
+        if stats.presentTiming.sequence > 0 {
+            // From reaching the surface to the screen, and from reaching the player to the first frame showing
+            // its motion, which includes generating frames
+            rows.append(Row(
+                .playbackDiagnosticsRowToScreen,
+                millisecondsValue(stats.presentTiming.meanMilliseconds)
+            ))
+            if stats.presentTiming.firstMotionMeanMilliseconds > 0 {
+                rows.append(Row(
+                    .playbackDiagnosticsRowFirstMotion,
+                    millisecondsValue(stats.presentTiming.firstMotionMeanMilliseconds)
+                ))
+            }
+        }
         if stats.gpuError != 0 {
             rows.append(Row(.playbackDiagnosticsRowGpuError, .verbatim(String(stats.gpuError)), .bad))
         }
@@ -1101,6 +1115,37 @@ extension StreamDiagnosticsReport {
     }
 
     /// The latest statistics the report describes.
+    /// What showing the statistics over the picture costs while they do: the system then blends every frame, so
+    /// the times read higher than the stream's own, most of all without V-Sync. `nil` when they are drawn into the
+    /// picture or hidden.
+    /// What showing the picture in a window costs on a Mac: the system then blends every frame with the desktop, so
+    /// the times read higher than in full screen. `nil` in full screen.
+    var windowedNote: LocalizedStringResource? {
+        stats.windowed
+            ? .playbackDiagnosticsWindowed
+            : nil
+    }
+
+    /// What showing the statistics over the picture costs when they were to be drawn into it but cannot be, over the
+    /// bars beside the picture or while no frames are drawn. `nil` while they are drawn into it.
+    var notDrawnInNote: LocalizedStringResource? {
+        guard stats.statisticsOverPicture else {
+            return nil
+        }
+        return stats.presentation == .immediate
+            ? .playbackDiagnosticsNotDrawnInVsyncOff
+            : .playbackDiagnosticsNotDrawnIn
+    }
+
+    var overPictureNote: LocalizedStringResource? {
+        guard stats.statisticsOverPicture else {
+            return nil
+        }
+        return stats.presentation == .immediate
+            ? .playbackDiagnosticsOverPictureVsyncOff
+            : .playbackDiagnosticsOverPicture
+    }
+
     var stats: RenderStatistics {
         telemetry.statistics
     }

@@ -50,8 +50,19 @@ typedef struct {
 /// The brightness marker's ring while the HDR heatmap shows it: a square around the ring, in window
 /// coordinates with the origin at the top left, or the null rectangle while it is hidden.
 @property(nonatomic, readonly) CGRect lightMarkerRing;
+/// The statistics drawn into the picture: an image and where it shows, in window coordinates with
+/// the origin at the top left. A NULL image removes them. Returns whether they are drawn: not while
+/// no frames are drawn, when they do not fit in the picture, or when they cannot be made a texture,
+/// so they can show over the picture instead.
+- (BOOL)setStatisticsImage:(nullable CGImageRef)image windowFrame:(CGRect)frame;
+/// Whether the statistics show over the picture instead, which the statistics report.
+@property(nonatomic) BOOL statisticsOverPicture;
+
 - (nullable instancetype)initWithShader:(NSString *)shader fsrcnnWeights:(NSData *)fsrcnnWeights;
 - (void)offer:(CVPixelBufferRef)surface generated:(BOOL)generated;
+/// Offers a frame, with when the decoded frame whose motion it is the first to show reached the
+/// player, or 0 for the frames after that one.
+- (void)offer:(CVPixelBufferRef)surface generated:(BOOL)generated motion:(CFTimeInterval)motion;
 - (void)presentWithoutVideo;
 - (void)close;
 - (CNSurfaceStatistics)statistics;

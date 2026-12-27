@@ -154,16 +154,28 @@ public struct StreamDiagnosticsAppearance: Codable, Equatable, Sendable {
     /// How the sections are arranged.
     public var layout: Layout
 
+    /// Whether the player draws the overlay into the picture rather than showing it as a view over the picture.
+    /// Over the picture the system composites every frame, so frames wait for its refresh even without V-Sync;
+    /// drawn into the picture they do not, but the overlay has no glass and its controls are in the stream menu.
+    public var inPicture: Bool
+
     /// Creates an appearance.
     ///
     /// - Parameters:
     ///   - level: How much is shown.
     ///   - glass: The material.
     ///   - layout: The arrangement.
-    public init(level: Level = .off, glass: Glass = .regular, layout: Layout = .sheet) {
+    ///   - inPicture: Whether the player draws the overlay into the picture.
+    public init(
+        level: Level = .off,
+        glass: Glass = .regular,
+        layout: Layout = .sheet,
+        inPicture: Bool = false
+    ) {
         self.level = level
         self.glass = glass
         self.layout = layout
+        self.inPicture = inPicture
     }
 
     /// Decodes an appearance, defaulting anything missing or unreadable.
@@ -175,5 +187,6 @@ public struct StreamDiagnosticsAppearance: Codable, Equatable, Sendable {
         level = (try? values.decodeIfPresent(Level.self, forKey: .level)) ?? .off
         glass = (try? values.decodeIfPresent(Glass.self, forKey: .glass)) ?? .regular
         layout = (try? values.decodeIfPresent(Layout.self, forKey: .layout)) ?? .sheet
+        inPicture = (try? values.decodeIfPresent(Bool.self, forKey: .inPicture)) ?? false
     }
 }

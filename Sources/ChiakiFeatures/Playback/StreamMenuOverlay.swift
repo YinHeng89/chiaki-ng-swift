@@ -488,6 +488,7 @@ extension StreamMenuOverlay {
                 ),
                 diagnosticsGlass: diagnosticsBinding(\.glass) { .selectGlass($0) },
                 diagnosticsLayout: diagnosticsBinding(\.layout) { .selectLayout($0) },
+                diagnosticsInPicture: diagnosticsBinding(\.inPicture) { .selectInPicture($0) },
                 videoAnalysis: Binding(
                     get: {
                         store.diagnostics.analysis
@@ -734,6 +735,7 @@ extension StreamMenuOverlay {
             ),
             appearance: store.diagnostics.appearance,
             analysisMode: store.diagnostics.analysis,
+            drawnByPlayer: store.diagnostics.drawnByPlayer,
             selectLevel: { level in
                 store.send(.diagnostics(.selectLevel(level)))
             },
@@ -742,6 +744,9 @@ extension StreamMenuOverlay {
             },
             selectLayout: { layout in
                 store.send(.diagnostics(.selectLayout(layout)))
+            },
+            placeStatistics: { placement in
+                store.send(.diagnostics(.placeStatistics(placement)))
             }
         )
     }

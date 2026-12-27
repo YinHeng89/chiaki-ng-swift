@@ -243,6 +243,11 @@ public struct RenderStatistics: Equatable, Sendable {
     public var presentationFrameRate = 0
     /// When frames reach the screen.
     public var presentation = PresentationTiming.synced
+    /// Whether the statistics show over the picture, so the system composites every frame and frames wait for the
+    /// refresh even without V-Sync.
+    public var statisticsOverPicture = false
+    /// Whether a Mac shows the picture in a window rather than full screen, so the system composites every frame.
+    public var windowed = false
     /// The display's maximum refresh rate.
     public var displayMaximumFPS = 0
     /// The display's current EDR headroom.
@@ -356,6 +361,11 @@ public struct PresentTiming: Equatable, Sendable {
     /// Mean milliseconds queued, waiting for the render queue, waiting for the GPU, on the GPU, and from the GPU
     /// finishing to the screen, then from the display tick to the time it asked the frame to be on screen.
     public var stages = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    /// The mean time from a decoded frame reaching the player to the first frame showing its motion on screen:
+    /// a generated frame while frames are generated, the frame itself otherwise; `0` when not measured.
+    public var firstMotionMeanMilliseconds = 0.0
+    /// The 95th percentile of the time to the first frame showing a decoded frame's motion.
+    public var firstMotionP95Milliseconds = 0.0
 
     /// Creates an empty measurement.
     public init() {}
@@ -370,8 +380,14 @@ public struct PresentTiming: Equatable, Sendable {
             intervals.map(String.init).joined(separator: "/"),
             stages[0], stages[1], stages[2], stages[3], stages[4]
         )
-        return stages[5] > 0
+        let ticks = stages[5] > 0
             ? text + String(format: ", tick to target %.1f ms", stages[5])
             : text
+        return firstMotionMeanMilliseconds > 0
+            ? ticks + String(
+                format: "; first motion mean %.1f p95 %.1f ms",
+                firstMotionMeanMilliseconds, firstMotionP95Milliseconds
+            )
+            : ticks
     }
 }

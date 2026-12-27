@@ -166,3 +166,57 @@ private func sample(_ step: Int, lost: Int = 0) -> StreamStatisticsSample {
     let empty = try JSONDecoder().decode(StreamDiagnosticsAppearance.self, from: Data("{}".utf8))
     #expect(empty == StreamDiagnosticsAppearance())
 }
+
+@Test func diagnosticsAppearanceKeepsDrawingIntoThePictureAndDefaultsItOff() throws {
+    let empty = try JSONDecoder().decode(StreamDiagnosticsAppearance.self, from: Data("{}".utf8))
+    #expect(!empty.inPicture)
+    let drawn = StreamDiagnosticsAppearance(level: .standard, inPicture: true)
+    let decoded = try JSONDecoder().decode(
+        StreamDiagnosticsAppearance.self,
+        from: JSONEncoder().encode(drawn)
+    )
+    #expect(decoded == drawn)
+}
+
+@MainActor @Test func diagnosticsSaveDrawingIntoThePictureAndTellThePlayerEveryTime() async {
+    var state = StreamDiagnosticsReducer.State()
+    state.preferences = .loaded
+    let saves = LockIsolated<[StreamDiagnosticsAppearance]>([])
+    let placements = LockIsolated<[StreamStatisticsPlacement]>([])
+    let store = TestStore(initialState: state) {
+        StreamDiagnosticsReducer()
+    } withDependencies: {
+        $0.streamSession.saveDiagnosticsAppearance = { appearance in
+            saves.withValue {
+                $0.append(appearance)
+            }
+        }
+        // The player draws while it is told anything but to hide them, standing in for one drawing frames
+        $0.streamSession.applyStatisticsPlacement = { placement in
+            placements.withValue {
+                $0.append(placement)
+            }
+            return placement != .hidden
+        }
+    }
+    await store.send(.selectInPicture(true)) {
+        $0.appearance.inPicture = true
+    }
+    await store.send(.placeStatistics(.overPicture)) {
+        $0.placement = .overPicture
+    }
+    await store.receive(\.statisticsDrawn) {
+        $0.drawnByPlayer = true
+    }
+    await store.send(.placeStatistics(.overPicture))
+    await store.receive(\.statisticsDrawn)
+    await store.send(.placeStatistics(.hidden)) {
+        $0.placement = .hidden
+    }
+    await store.receive(\.statisticsDrawn) {
+        $0.drawnByPlayer = false
+    }
+    await store.finish()
+    #expect(saves.value.last?.inPicture == true)
+    #expect(placements.value == [.overPicture, .overPicture, .hidden])
+}

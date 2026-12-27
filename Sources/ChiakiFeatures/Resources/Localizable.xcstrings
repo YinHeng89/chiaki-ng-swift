@@ -22890,6 +22890,23 @@
         }
       }
     },
+    "playback.diagnostics.rowFirstMotion" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First motion"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次运动"
+          }
+        }
+      }
+    },
     "playback.diagnostics.rowFrameTransfer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23634,6 +23651,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "时间"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.rowToScreen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To screen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "到屏幕"
           }
         }
       }
@@ -28906,6 +28940,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要 720p 或 1080p 串流，以及 %(rate)lld Hz 显示器。"
+          }
+        }
+      }
+    },
+    "playback.menu.pictureTimingFrameGeneration" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "While frames are generated, they always wait for the refresh and are paced evenly. These apply whenever frames are not generated."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "生成帧时，帧始终等待刷新并均匀分配。这些设置在未生成帧时生效。"
           }
         }
       }
@@ -39727,13 +39778,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Full screen lets macOS turn on Game Mode, which doubles the Bluetooth rate for wireless controllers and gives DualSense haptics over Bluetooth more headroom."
+            "value" : "Full screen lets macOS show each frame directly instead of blending it with the desktop, which saves one to two refreshes of delay, and turn on Game Mode, which doubles the Bluetooth rate for wireless controllers and gives DualSense haptics over Bluetooth more headroom."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "全屏可让 macOS 开启游戏模式，使无线控制器的 Bluetooth 速率翻倍，并为通过 Bluetooth 连接的 DualSense 震动反馈提供更大余量。"
+            "value" : "全屏时 macOS 可直接显示每一帧，而不必与桌面合成，可减少一到两次刷新的延迟；还能开启游戏模式，使无线控制器的 Bluetooth 速率翻倍，并为通过 Bluetooth 连接的 DualSense 震动反馈提供更大余量。"
           }
         }
       }
@@ -43746,6 +43797,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%(rarity)@，%(rate)@%% 的玩家已获得"
+          }
+        }
+      }
+    },
+    "playback.menu.statisticsInPicture" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draw into the picture"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "绘制到画面中"
+          }
+        }
+      }
+    },
+    "playback.menu.statisticsInPictureDetail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shown over the picture, the statistics make the system blend every frame, which adds delay, most of all without V-Sync. Drawn into the picture they add none, but have no glass, and their controls are here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示在画面上方时，统计信息会使系统合成每一帧，从而增加延迟，关闭垂直同步时尤为明显。绘制到画面中则不会增加延迟，但没有玻璃效果，其控制选项位于此处。"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.overPictureVsyncOff" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shown over the picture, these statistics make the system blend every frame, so frames still wait for the refresh without V-Sync: the times read about 10 ms higher than the stream's. Draw them into the picture in the stream menu to measure without this."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示在画面上方时，这些统计信息会使系统合成每一帧，因此即使关闭垂直同步，帧仍需等待刷新：显示的时间比串流本身高约 10 毫秒。在串流菜单中将其绘制到画面中，即可不受此影响地测量。"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.overPicture" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shown over the picture, these statistics make the system blend every frame, so the times read a few milliseconds higher than the stream's. Draw them into the picture in the stream menu to measure without this."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示在画面上方时，这些统计信息会使系统合成每一帧，因此显示的时间比串流本身高几毫秒。在串流菜单中将其绘制到画面中，即可不受此影响地测量。"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.windowed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In a window, the system blends every frame with the desktop, so the times read one to two refreshes higher than in full screen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在窗口中时，系统会将每一帧与桌面合成，因此显示的时间比全屏时高一到两次刷新。"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.notDrawnInVsyncOff" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not drawn into the picture right now: over the bars beside the picture, or while no frames are drawn, these statistics show over it instead, so the system blends every frame and the times read about 10 ms higher. Move them onto the picture to have them drawn in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前未绘制到画面中：位于画面两侧的黑边上方，或没有绘制帧时，这些统计信息改为显示在画面上方，因此系统会合成每一帧，显示的时间高约 10 毫秒。将其移到画面上即可绘制到画面中。"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.notDrawnIn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not drawn into the picture right now: over the bars beside the picture, or while no frames are drawn, these statistics show over it instead, so the system blends every frame and the times read a few milliseconds higher. Move them onto the picture to have them drawn in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前未绘制到画面中：位于画面两侧的黑边上方，或没有绘制帧时，这些统计信息改为显示在画面上方，因此系统会合成每一帧，显示的时间高几毫秒。将其移到画面上即可绘制到画面中。"
+          }
+        }
+      }
+    },
+    "playback.diagnostics.compactNotDrawnIn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not drawn in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未绘制到画面"
           }
         }
       }

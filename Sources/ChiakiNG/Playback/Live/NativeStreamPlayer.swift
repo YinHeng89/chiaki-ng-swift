@@ -447,6 +447,9 @@ extension NativeStreamPlayer {
     /// - Parameter tuning: The settings.
     func apply(_ tuning: StreamTuningConfiguration) {
         apply(tuning.adjustments, reduceBanding: tuning.reduceBanding)
+        if let timing = tuning.presentationTiming {
+            apply(timing)
+        }
         native.audioVolume = tuning.volume
         if let chatVolume = tuning.chatVolume {
             native.chatVolume = chatVolume
@@ -739,6 +742,27 @@ extension NativeStreamPlayer {
         }
     }
 
+    /// Tells the player where the statistics show, drawing them into the picture when asked to.
+    ///
+    /// - Parameter placement: Where they show.
+    /// - Returns: Whether they are drawn into the picture; when asked to but not, they show over it instead.
+    func applyStatistics(_ placement: StreamStatisticsPlacement) -> Bool {
+        switch placement {
+        case .hidden:
+            native.statisticsOverPicture = false
+            native.setStatisticsImage(nil, windowFrame: .null)
+            return false
+        case .overPicture:
+            native.statisticsOverPicture = true
+            native.setStatisticsImage(nil, windowFrame: .null)
+            return false
+        case let .inPicture(image, frame):
+            let drawn = native.setStatisticsImage(image, windowFrame: frame)
+            native.statisticsOverPicture = !drawn
+            return drawn
+        }
+    }
+
     private func applySoundRendering() {
         let rendering = spatialAudio.rendering(
             for: AudioOutputs.kind(device: native.audioOutputDevice),
@@ -783,6 +807,8 @@ extension NativeStreamPlayer {
             surface.presentGPUWaitMilliseconds, surface.presentGPUMilliseconds,
             surface.presentToScreenMilliseconds, surface.presentTargetMilliseconds
         ]
+        statistics.presentTiming.firstMotionMeanMilliseconds = surface.presentMotionMeanMilliseconds
+        statistics.presentTiming.firstMotionP95Milliseconds = surface.presentMotionP95Milliseconds
         statistics.gpuError = surface.gpuError
         statistics.spatialUpscaling = surface.spatialUpscaling.boolValue
         statistics.advancedSpatial = surface.advancedSpatial.boolValue
@@ -801,6 +827,8 @@ extension NativeStreamPlayer {
         statistics.gpuMilliseconds = surface.gpuMilliseconds
         statistics.presentationFrameRate = surface.presentationFrameRate
         statistics.presentation = PresentationTiming(rawValue: surface.presentationMode) ?? .synced
+        statistics.statisticsOverPicture = surface.statisticsOverPicture.boolValue
+        statistics.windowed = surface.windowed.boolValue
         statistics.displayMaximumFPS = surface.displayMaximumFPS
         statistics.displayMaximumEDR = surface.displayMaximumEDR
         statistics.displayPotentialEDR = surface.displayPotentialEDR

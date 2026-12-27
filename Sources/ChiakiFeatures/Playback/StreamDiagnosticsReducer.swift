@@ -35,6 +35,11 @@ import Foundation
         public var sampling = Sampling.stopped
         /// Video analysis mode currently applied to the player.
         public var analysis = StreamVideoAnalysisMode.off
+        /// Where the player was last told the overlay shows.
+        public var placement = StreamStatisticsPlacement.hidden
+        /// Whether the player draws the overlay into the picture; when asked to and it does not, the overlay shows
+        /// over the picture instead.
+        public var drawnByPlayer = false
         /// Turns raw statistics samples into telemetry with rates computed between samples.
         public var sampler = StreamTelemetrySampler()
         /// Telemetry computed from the latest sample.
@@ -78,6 +83,13 @@ import Foundation
         case selectGlass(StreamDiagnosticsAppearance.Glass)
         /// Sets the sheet or floating layout and saves the appearance.
         case selectLayout(StreamDiagnosticsAppearance.Layout)
+        /// Sets whether the player draws the overlay into the picture and saves the appearance.
+        case selectInPicture(Bool)
+        /// Tells the player where the overlay shows. Sent again with every new sample, and passed on each time, so a
+        /// player that starts after the overlay shows still learns it.
+        case placeStatistics(StreamStatisticsPlacement)
+        /// Reports whether the player draws the overlay into the picture.
+        case statisticsDrawn(Bool)
         /// Advances from the detail level shown to the next one and saves the appearance, skipping full detail on a
         /// screen too short for it.
         case cycleLevel(fullFits: Bool)
@@ -149,6 +161,18 @@ import Foundation
                 return update(&state) {
                     $0.layout = layout
                 }
+            case let .selectInPicture(inPicture):
+                return update(&state) {
+                    $0.inPicture = inPicture
+                }
+            case let .placeStatistics(placement):
+                state.placement = placement
+                return .run { @MainActor [client] send in
+                    await send(.statisticsDrawn(client.applyStatisticsPlacement(placement)))
+                }
+            case let .statisticsDrawn(drawn):
+                state.drawnByPlayer = drawn
+                return .none
             case let .cycleLevel(fullFits):
                 return update(&state) {
                     $0.level = $0.level.nextShown(fullFits: fullFits)

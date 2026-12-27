@@ -305,3 +305,30 @@ kernel void light_levels(texture2d<float, access::sample> y [[texture(0)]],
         atomic_store_explicit(&levels.marker, as_type<uint>(luminanceNits(nits, config)), memory_order_relaxed);
     }
 }
+struct StatisticsPlace {
+    float2 origin;
+    float2 size;
+    uint2 first;
+};
+// Lays the statistics, premultiplied and read linear from an sRGB texture, over the finished
+// picture, only over their own rectangle.
+kernel void blend_statistics(texture2d<float, access::sample> panel [[texture(0)]],
+                             texture2d<float, access::read_write> image [[texture(1)]],
+                             constant StatisticsPlace &place [[buffer(0)]],
+                             uint2 position [[thread_position_in_grid]]) {
+    uint2 pixel = place.first + position;
+    if (pixel.x >= image.get_width() || pixel.y >= image.get_height()) {
+        return;
+    }
+    float2 at = (float2(pixel) + 0.5 - place.origin) / place.size;
+    if (any(at < 0.0) || any(at > 1.0)) {
+        return;
+    }
+    constexpr sampler smooth(filter::linear, address::clamp_to_edge);
+    float4 over = panel.sample(smooth, at);
+    if (over.a <= 0.0) {
+        return;
+    }
+    float4 under = image.read(pixel);
+    image.write(float4(over.rgb + under.rgb * (1.0 - over.a), under.a), pixel);
+}

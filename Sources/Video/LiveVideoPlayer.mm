@@ -108,6 +108,10 @@ struct CNHapticPath {
                        lowest:(BOOL)lowest;
 @end
 
+/// When a decoded frame reached the player, attached to it and copied to the frames generated
+/// toward it.
+static CFStringRef const CNArrivedAttachment = CFSTR("CNArrivedTime");
+
 @implementation CNDatacenterOffer
 - (instancetype)initWithEntry:(const libchiaking::play::DatacenterOffer::Entry &)entry
                        lowest:(BOOL)lowest {
@@ -405,6 +409,8 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
   NSInteger _reportedStepDown;
   // Whether a generated frame was shown since frameGenerationStarted was set
   std::shared_ptr<std::atomic<bool>> _generationShown;
+  // When the decoded frame whose motion was last marked as first shown reached the player
+  std::shared_ptr<std::atomic<double>> _lastMotion;
   void (^_frameGenerationStarted)(void);
   // Guards the two above, which frames read off the main thread
   os_unfair_lock _startedLock;
@@ -836,6 +842,15 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
 - (void)setLightMarkerAtWindowPoint:(CGPoint)point {
   [_surface setLightMarkerAtWindowPoint:point];
 }
+- (BOOL)setStatisticsImage:(CGImageRef)image windowFrame:(CGRect)frame {
+  return [_surface setStatisticsImage:image windowFrame:frame];
+}
+- (void)setStatisticsOverPicture:(BOOL)over {
+  _surface.statisticsOverPicture = over;
+}
+- (BOOL)statisticsOverPicture {
+  return _surface.statisticsOverPicture;
+}
 - (CGPoint)lightMarker {
   return _surface.lightMarker;
 }
@@ -1002,6 +1017,7 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
   _hapticPathLock = OS_UNFAIR_LOCK_INIT;
   _pictureLock = OS_UNFAIR_LOCK_INIT;
   _startedLock = OS_UNFAIR_LOCK_INIT;
+  _lastMotion = std::make_shared<std::atomic<double>>(0);
   _hapticPath = std::make_shared<const CNHapticPath>();
   _hapticAudioQueue =
       dispatch_queue_create("io.streetpea.chiaki.haptic-audio", DISPATCH_QUEUE_SERIAL);
@@ -2041,9 +2057,28 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
   std::shared_ptr<std::atomic<bool>> shown = _generationShown;
   void (^started)(void) = _frameGenerationStarted;
   os_unfair_lock_unlock(&_startedLock);
+  // The frame carries when it arrived, and frames generated toward it copy it, so whichever
+  // handler shows them, the first shown with a new arrival time is the first to show its motion
+  const double arrived = CACurrentMediaTime();
+  CFNumberRef arrival = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &arrived);
+  CVBufferSetAttachment(surface, CNArrivedAttachment, arrival, kCVAttachmentMode_ShouldPropagate);
+  CFRelease(arrival);
+  std::shared_ptr<std::atomic<double>> lastMotion = _lastMotion;
   [_frameInterpolation offer:surface
                      handler:^(CVPixelBufferRef output, BOOL generated) {
-                       [videoSurface offer:output generated:generated];
+                       double motion = 0;
+                       CFTypeRef value = CVBufferCopyAttachment(output, CNArrivedAttachment, NULL);
+                       if (value) {
+                         if (CFGetTypeID(value) == CFNumberGetTypeID()) {
+                           CFNumberGetValue((CFNumberRef)value, kCFNumberDoubleType, &motion);
+                         }
+                         CFRelease(value);
+                       }
+                       double last = lastMotion->load();
+                       while (motion > last && !lastMotion->compare_exchange_weak(last, motion)) {
+                       }
+                       const BOOL first = motion > last;
+                       [videoSurface offer:output generated:generated motion:first ? motion : 0];
                        if (generated && started && shown && !shown->exchange(true)) {
                          dispatch_async(dispatch_get_main_queue(), started);
                        }

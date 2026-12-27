@@ -33,3 +33,27 @@ import Testing
     )
     #expect(quieter == SoundSettings(volume: 0.5, chatVolume: 0.2))
 }
+
+@Test func streamMenuTuningWritesVsyncAndFrameDeliveryOnlyWhenTheMenuOffersThem() {
+    var vsync = false
+    var framePacing = true
+    StreamTuning.applyTiming(StreamTuningConfiguration(), vsync: &vsync, framePacing: &framePacing)
+    #expect(!vsync)
+    #expect(framePacing)
+    StreamTuning.applyTiming(
+        StreamTuningConfiguration(vsync: true, framePacing: false),
+        vsync: &vsync,
+        framePacing: &framePacing
+    )
+    #expect(vsync)
+    #expect(!framePacing)
+}
+
+@Test func streamMenuTuningChoosesTheTimingOnlyWhenTheMenuOffersFrameDelivery() {
+    #expect(StreamTuningConfiguration().presentationTiming == nil)
+    #expect(StreamTuningConfiguration(vsync: true, framePacing: true).presentationTiming == .paced)
+    #expect(StreamTuningConfiguration(vsync: true, framePacing: false).presentationTiming == .synced)
+    #if os(macOS)
+        #expect(StreamTuningConfiguration(vsync: false, framePacing: true).presentationTiming == .immediate)
+    #endif
+}

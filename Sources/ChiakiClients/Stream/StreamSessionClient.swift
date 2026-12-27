@@ -63,6 +63,10 @@ public struct StreamSessionClient: Sendable {
     /// Switches the current player's HDR heatmap or highlight-clipping video analysis on the main actor.
     public var applyVideoAnalysis: @Sendable @MainActor (StreamVideoAnalysisMode) -> Void
 
+    /// Tells the current player where the statistics overlay shows, on the main actor, and returns whether it
+    /// draws them into the picture, which it does only while it draws frames and they fit.
+    public var applyStatisticsPlacement: @Sendable @MainActor (StreamStatisticsPlacement) -> Bool
+
     /// Loads the saved diagnostics overlay appearance from settings storage.
     ///
     /// - Throws: An error when the settings storage cannot be read or decoded.
@@ -217,6 +221,7 @@ public struct StreamSessionClient: Sendable {
     ///   - saveTuning: Writes the tuning; by default nothing.
     ///   - statisticsSamples: Samples the player's statistics; by default a stream that finishes at once.
     ///   - applyVideoAnalysis: Switches the video analysis; by default nothing.
+    ///   - applyStatisticsPlacement: Says where the statistics show; by default nothing, and draws nothing.
     ///   - loadDiagnosticsAppearance: Loads the overlay appearance; by default the default appearance.
     ///   - saveDiagnosticsAppearance: Saves the overlay appearance; by default nothing.
     ///   - measureLight: Switches light measurement; by default nothing.
@@ -304,6 +309,9 @@ public struct StreamSessionClient: Sendable {
             }
         },
         applyVideoAnalysis: @escaping @Sendable @MainActor (StreamVideoAnalysisMode) -> Void = { _ in
+        },
+        applyStatisticsPlacement: @escaping @Sendable @MainActor (StreamStatisticsPlacement) -> Bool = { _ in
+            false
         },
         loadDiagnosticsAppearance: @escaping @Sendable () async throws -> StreamDiagnosticsAppearance = {
             StreamDiagnosticsAppearance()
@@ -423,6 +431,7 @@ public struct StreamSessionClient: Sendable {
         self.saveTuning = saveTuning
         self.statisticsSamples = statisticsSamples
         self.applyVideoAnalysis = applyVideoAnalysis
+        self.applyStatisticsPlacement = applyStatisticsPlacement
         self.loadDiagnosticsAppearance = loadDiagnosticsAppearance
         self.saveDiagnosticsAppearance = saveDiagnosticsAppearance
         self.measureLight = measureLight

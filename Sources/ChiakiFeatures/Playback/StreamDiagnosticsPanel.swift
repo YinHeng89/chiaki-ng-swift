@@ -32,6 +32,15 @@ struct StreamDiagnosticsPanel: View {
     /// The most cards the pipeline stages and the full sections lay side by side, so a narrow screen can stack
     /// them in fewer columns.
     var columns = 5
+    /// Whether the controls show: not when the player draws the panel into the picture, where they could not be
+    /// used and are in the stream menu instead.
+    var showsControls = true
+    /// Whether the note on what showing it over the picture costs shows: not in the panel drawn into the picture,
+    /// which is not over it.
+    var showsOverPictureNote = true
+    /// Whether drawing into the picture is chosen, so a panel over the picture is one that could not be drawn in,
+    /// and its note says how to have it drawn rather than to turn drawing on.
+    var inPictureChosen = false
     @Environment(\.screenLayout) private var layout
 
     var body: some View {
@@ -66,7 +75,15 @@ struct StreamDiagnosticsPanel: View {
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(alert.tone.headlineColor)
             }
-            controls
+            // Too narrow for the note, it still says the choice to draw it into the picture is not in effect
+            if showsOverPictureNote, inPictureChosen, report.notDrawnInNote != nil {
+                Text(.playbackDiagnosticsCompactNotDrawnIn)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Tone.warning.headlineColor)
+            }
+            if showsControls {
+                controls
+            }
         }
         .padding(.leading, 16)
         .padding(.trailing, 6)
@@ -102,10 +119,32 @@ struct StreamDiagnosticsPanel: View {
                     tone: report.hdrTone,
                     padding: blockPadding
                 ))
+            ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(Tone.warning.headlineColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .modifier(StreamDiagnosticsBlock(
+                        floating: floating,
+                        tone: .warning,
+                        padding: blockPadding
+                    ))
+            }
         }
         .padding(outerPadding)
         .frame(width: contentWidth + outerPadding * 2)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Why the times read higher than the stream's own.
+    private var notes: [LocalizedStringResource] {
+        guard showsOverPictureNote else {
+            return [report.windowedNote].compactMap(\.self)
+        }
+        let overPicture = inPictureChosen
+            ? report.notDrawnInNote
+            : report.overPictureNote
+        return [report.windowedNote, overPicture].compactMap(\.self)
     }
 
     private var contentWidth: CGFloat {
@@ -187,13 +226,17 @@ struct StreamDiagnosticsPanel: View {
                 HStack(alignment: .center, spacing: 8) {
                     title
                     Spacer(minLength: 8)
-                    controls
-                        .fixedSize()
+                    if showsControls {
+                        controls
+                            .fixedSize()
+                    }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     title
-                    controls
-                        .fixedSize()
+                    if showsControls {
+                        controls
+                            .fixedSize()
+                    }
                 }
             }
             HStack(spacing: 6) {

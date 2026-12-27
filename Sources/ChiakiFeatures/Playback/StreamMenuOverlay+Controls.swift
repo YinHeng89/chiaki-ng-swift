@@ -25,6 +25,11 @@ extension StreamMenuOverlay {
                 configuration.presentationFrameRate = .generated120
                 configuration.generatedFrameRate = nil
             }
+        case .pictureVsync:
+            configuration.vsync?.toggle()
+        case .diagnosticsInPicture:
+            store.send(.diagnostics(.selectInPicture(!store.diagnostics.appearance.inPicture)))
+            return true
         case .soundAudio3D:
             guard store.audio3DDisabledReason == nil else {
                 return true
@@ -183,6 +188,11 @@ extension StreamMenuOverlay {
             )
         case .pictureUpscaler:
             configuration.upscaler = cycled(configuration.upscaler, in: VideoUpscaler.allCases, by: offset)
+        case .pictureFrameDelivery:
+            guard configuration.framePacing != nil, configuration.vsync != false else {
+                return false
+            }
+            configuration.framePacing?.toggle()
         case .voiceChannel:
             guard let voiceChat, voiceChat.shown else {
                 return false

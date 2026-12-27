@@ -130,9 +130,31 @@ public struct StreamHealthWindow {
     }
 
     private func presentation(_ stats: RenderStatistics) -> String {
-        stats.presentation == .paced
-            ? "\(stats.presentation.logDescription) at \(stats.presentationFrameRate) fps"
-            : stats.presentation.logDescription
+        if stats.presentation == .paced {
+            return "\(stats.presentation.logDescription) at \(stats.presentationFrameRate) fps" +
+                overPictureNote(stats)
+        }
+        return stats.presentation.logDescription + overPictureNote(stats)
+    }
+
+    /// Says when the statistics show over the picture, which makes the system composite every frame, so the
+    /// times read higher than the stream's own.
+    private func overPictureNote(_ stats: RenderStatistics) -> String {
+        let windowed = stats.windowed
+            ? " (in a window, so the system composites every frame: the times below read one to two refreshes "
+                + "higher than in full screen)"
+            : ""
+        guard stats.statisticsOverPicture else {
+            return windowed
+        }
+        if stats.windowed {
+            return windowed
+        }
+        return stats.presentation == .immediate
+            ? " (statistics over the picture, so the system composites every frame and they still wait for the "
+                + "refresh: the times below read about 10 ms higher than without them)"
+            : " (statistics over the picture, so the system composites every frame: the times below read a few "
+                + "milliseconds higher than without them)"
     }
 
     /// How long interpolations took in the last window, or nothing when none ran.

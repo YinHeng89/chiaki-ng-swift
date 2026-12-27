@@ -556,6 +556,9 @@ static const NSUInteger CNMostFramesBetween = 3;
         if (!(reported & ((NSUInteger)1 << index))) {
           continue;
         }
+        // The interpolator is not bound to keep the attachments copied before it ran, so the
+        // frame each was generated toward gives them again, its arrival time with them
+        CVBufferPropagateAttachments(frame, (__bridge CVPixelBufferRef)outputs[index]);
         if ([self deliver:(__bridge CVPixelBufferRef)outputs[index]
                 generated:YES
                    ticket:ticket

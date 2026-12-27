@@ -28,6 +28,8 @@ enum StreamTuning {
                 presentationFrameRate: value.presentationFrameRate,
                 generatedFrameRate: value.generatedFrameRate,
                 upscaledOutput: profile.upscaledOutput,
+                vsync: Self.vsync(value.vsync),
+                framePacing: value.framePacing,
                 upscaler: value.upscaler,
                 nativeHeight: profile.height,
                 sourceFPS: profile.fps,
@@ -47,28 +49,7 @@ enum StreamTuning {
                 launchOptions: .console(ps5: ps5)
             )
         case .cloud(let service):
-            let value = try await accountService.storage().settings.value(SettingKeys.cloudPicture)
-            let height = value.height(for: service)
-            let generationAvailable = await Self.generatesFrames(fps: 60, height: height)
-            return StreamTuningConfiguration(
-                presentationFrameRate: value.presentationFrameRate,
-                generatedFrameRate: value.generatedFrameRate,
-                upscaledOutput: value.output(for: service),
-                upscaler: value.upscaler,
-                nativeHeight: height,
-                frameGenerationAvailable: generationAvailable,
-                videoFit: value.videoFit,
-                adjustments: value.adjustments,
-                reduceBanding: value.reduceBanding,
-                volume: sound.volume,
-                chatVolume: service == "pscloud"
-                    ? nil
-                    : sound.chatVolume,
-                spatialAudio: sound.spatialAudio,
-                audio3DAvailable: Self.audio3DAvailable(context),
-                launch: .cloud(value, service: service),
-                launchOptions: .cloud(service)
-            )
+            return try await cloud(service, sound: sound, context: context)
         case .guest:
             return StreamTuningConfiguration(
                 volume: sound.volume,
@@ -76,6 +57,46 @@ enum StreamTuning {
                 audio3DAvailable: Self.audio3DAvailable(context)
             )
         }
+    }
+
+    /// Reads the saved cloud picture settings for a service into a tuning configuration.
+    ///
+    /// - Parameters:
+    ///   - service: The cloud service.
+    ///   - sound: The saved sound settings.
+    ///   - context: The kind of stream.
+    /// - Returns: The configuration.
+    /// - Throws: The error the settings storage throws.
+    private static func cloud(
+        _ service: String,
+        sound: SoundSettings,
+        context: StreamTuningContext
+    ) async throws -> StreamTuningConfiguration {
+        @Dependency(\.accountService) var accountService
+        let value = try await accountService.storage().settings.value(SettingKeys.cloudPicture)
+        let height = value.height(for: service)
+        let generationAvailable = await Self.generatesFrames(fps: 60, height: height)
+        return StreamTuningConfiguration(
+            presentationFrameRate: value.presentationFrameRate,
+            generatedFrameRate: value.generatedFrameRate,
+            upscaledOutput: value.output(for: service),
+            vsync: Self.vsync(value.vsync),
+            framePacing: value.framePacing,
+            upscaler: value.upscaler,
+            nativeHeight: height,
+            frameGenerationAvailable: generationAvailable,
+            videoFit: value.videoFit,
+            adjustments: value.adjustments,
+            reduceBanding: value.reduceBanding,
+            volume: sound.volume,
+            chatVolume: service == "pscloud"
+                ? nil
+                : sound.chatVolume,
+            spatialAudio: sound.spatialAudio,
+            audio3DAvailable: Self.audio3DAvailable(context),
+            launch: .cloud(value, service: service),
+            launchOptions: .cloud(service)
+        )
     }
 
     /// Writes a tuning configuration back to the sound settings and the context's picture settings.
@@ -101,6 +122,7 @@ enum StreamTuning {
             value.generatedFrameRate = configuration.generatedFrameRate
             value[route].upscaledOutput = configuration.upscaledOutput
             value.upscaler = configuration.upscaler
+            Self.applyTiming(configuration, vsync: &value.vsync, framePacing: &value.framePacing)
             value.videoFit = configuration.videoFit
             value.adjustments = configuration.adjustments
             value.reduceBanding = configuration.reduceBanding
@@ -119,6 +141,7 @@ enum StreamTuning {
                 value.psNowUpscaledOutput = configuration.upscaledOutput
             }
             value.upscaler = configuration.upscaler
+            Self.applyTiming(configuration, vsync: &value.vsync, framePacing: &value.framePacing)
             value.videoFit = configuration.videoFit
             value.adjustments = configuration.adjustments
             value.reduceBanding = configuration.reduceBanding
@@ -128,6 +151,38 @@ enum StreamTuning {
             )
         case .guest:
             break
+        }
+    }
+
+    /// The V-Sync setting the menu offers: a Mac's, while iPhone and iPad always wait for the refresh.
+    ///
+    /// - Parameter saved: The saved V-Sync setting.
+    /// - Returns: The setting on a Mac, else `nil`.
+    static func vsync(_ saved: Bool) -> Bool? {
+        #if os(macOS)
+            saved
+        #else
+            nil
+        #endif
+    }
+
+    /// Writes the menu's V-Sync and frame delivery back to saved picture settings, leaving those it does not
+    /// offer as they are.
+    ///
+    /// - Parameters:
+    ///   - configuration: The tuning to save.
+    ///   - vsync: The saved V-Sync setting.
+    ///   - framePacing: The saved frame delivery setting.
+    static func applyTiming(
+        _ configuration: StreamTuningConfiguration,
+        vsync: inout Bool,
+        framePacing: inout Bool
+    ) {
+        if let chosen = configuration.vsync {
+            vsync = chosen
+        }
+        if let chosen = configuration.framePacing {
+            framePacing = chosen
         }
     }
 

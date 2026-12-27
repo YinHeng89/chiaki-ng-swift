@@ -67,4 +67,12 @@ typedef struct {
   double presentGPUMilliseconds;
   double presentToScreenMilliseconds;
   double presentTargetMilliseconds;
+  double presentMotionMeanMilliseconds;
+  double presentMotionP95Milliseconds;
+  /// Whether the statistics show over the picture rather than drawn into it, which makes the system
+  /// composite every frame.
+  BOOL statisticsOverPicture;
+  /// Whether the picture shows in a window rather than full screen on a Mac, which also makes the
+  /// system composite every frame.
+  BOOL windowed;
 } CNSurfaceStatistics;

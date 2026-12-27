@@ -9,6 +9,18 @@ public struct StreamTuningConfiguration: Equatable, Sendable {
     /// The size the picture is upscaled to.
     public var upscaledOutput: UpscaledOutput
 
+    /// Whether a Mac waits for the refresh, or `nil` where the menu does not offer it: iPhone and iPad always
+    /// wait, and a guest has no picture settings.
+    public var vsync: Bool?
+
+    /// Whether early frames wait for a refresh tick, or `nil` for a guest, which has no picture settings.
+    public var framePacing: Bool?
+
+    /// When frames reach the screen, or `nil` when the menu does not choose it.
+    public var presentationTiming: PresentationTiming? {
+        framePacing.map { PresentationTiming(vsync: vsync ?? true, framePacing: $0) }
+    }
+
     /// The upscaler used.
     public var upscaler: VideoUpscaler
 
@@ -70,6 +82,8 @@ public struct StreamTuningConfiguration: Equatable, Sendable {
     ///   - presentationFrameRate: How often frames are presented.
     ///   - generatedFrameRate: The rate generated frames are shown at, or `nil` for the fastest.
     ///   - upscaledOutput: The upscaled size.
+    ///   - vsync: Whether a Mac waits for the refresh, or `nil` where the menu does not offer it.
+    ///   - framePacing: Whether early frames wait for a refresh tick, or `nil` for a guest.
     ///   - upscaler: The upscaler.
     ///   - nativeHeight: The picture height.
     ///   - sourceFPS: The stream's frame rate.
@@ -88,6 +102,8 @@ public struct StreamTuningConfiguration: Equatable, Sendable {
         presentationFrameRate: PresentationFrameRate = .source,
         generatedFrameRate: Int? = nil,
         upscaledOutput: UpscaledOutput = .disabled,
+        vsync: Bool? = nil,
+        framePacing: Bool? = nil,
         upscaler: VideoUpscaler = .metalFX,
         nativeHeight: Int = 1080,
         sourceFPS: Int = 60,
@@ -106,6 +122,8 @@ public struct StreamTuningConfiguration: Equatable, Sendable {
         self.presentationFrameRate = presentationFrameRate
         self.generatedFrameRate = generatedFrameRate
         self.upscaledOutput = upscaledOutput
+        self.vsync = vsync
+        self.framePacing = framePacing
         self.upscaler = upscaler
         self.nativeHeight = nativeHeight
         self.sourceFPS = sourceFPS
