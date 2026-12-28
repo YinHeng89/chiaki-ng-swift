@@ -95,6 +95,19 @@ import Testing
     await store.skipInFlightEffects()
 }
 
+@MainActor @Test func aTouchOfTheTouchpadScreenWakesTheGamepadWithoutCountingAsUse() async {
+    let clock = TestClock()
+    let store = gamepad(clock)
+    await store.send(.appeared)
+    await clock.advance(by: VirtualGamepadFeature.restDelay)
+    await store.receive(\.restElapsed)
+    await store.send(.touchpadScreenTouched)
+    #expect(store.state.attention == .awake)
+    // So the tap still shows the stream's chrome, and the gamepad's handle with it
+    #expect(!store.state.usedJustNow)
+    await store.skipInFlightEffects()
+}
+
 @MainActor @Test func anUntouchedGamepadRestsAndATouchWakesIt() async {
     let clock = TestClock()
     let store = gamepad(clock)

@@ -90,6 +90,9 @@ public struct VirtualGamepadFeature {
         case released(VirtualGamepad.Stick)
         /// The gamepad was touched without pressing a control, which wakes it.
         case touched
+        /// The whole-screen touchpad, shown while the gamepad is hidden, was touched: it wakes the gamepad
+        /// without counting as use, so the tap still shows the stream's chrome and with it the gamepad's handle.
+        case touchpadScreenTouched
         /// The secondary controls were asked for, which shows them and restarts their linger.
         case secondaryRevealed
         /// The stream's toggle flipped the gamepad's visibility.
@@ -179,6 +182,9 @@ public struct VirtualGamepadFeature {
             return use(&state)
         case .touched:
             return use(&state)
+        case .touchpadScreenTouched:
+            state.attention = .awake
+            return rest()
         case .secondaryRevealed:
             return reveal(&state)
         case .presenceToggled(let controllerConnected):

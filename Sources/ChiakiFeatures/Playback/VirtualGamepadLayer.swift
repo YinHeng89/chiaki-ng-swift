@@ -9,7 +9,7 @@ import MenuFocus
 #if os(iOS)
     /// Overlays the on-screen controller on an iOS stream, choosing the compact or full layout, hiding it
     /// while a physical controller is in use or another overlay is up, and releasing every virtual input when
-    /// it goes away.
+    /// it goes away. While the gamepad is hidden its handle shows only with the stream's chrome.
     struct VirtualGamepadLayer: View {
         @State private var controllerConnected: Bool?
         @Environment(\.screenLayout) private var layout
@@ -17,6 +17,8 @@ import MenuFocus
         @Environment(\.menuNavigator) private var navigator
         @Environment(\.virtualGamepad) private var gamepad
         @Environment(\.virtualGamepadLink) private var link
+        @Environment(\.streamChromeVisibleCorners) private var chromeCorners
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         private static let restingOpacity = 0.18
         private static let handleBottom: CGFloat = 26
@@ -39,7 +41,7 @@ import MenuFocus
                     VirtualGamepadView(touchpad: touchpad)
                 } else if let touchpad, touchpad.pad.isShown {
                     VirtualTouchpadScreen(model: touchpad) {
-                        gamepad?.send(.touched)
+                        gamepad?.send(.touchpadScreenTouched)
                     }
                 }
             }
@@ -48,10 +50,27 @@ import MenuFocus
                 ? layout.topChromeInset
                 : 0)
                 .overlay(alignment: .bottom) {
+                    // With the gamepad hidden the handle comes and goes with the stream menu's handle beside it,
+                    // so nothing stays drawn over the picture, which would make the system composite every frame
+                    let handleShown = visible || chromeCorners.contains(.bottom)
                     VirtualGamepadHandle(shown: visible) {
                         gamepad?.send(.presenceToggled(controllerConnected: physical))
                     }
                     .virtualSecondary(lit: !visible || !layout.isCompact || gamepad?.secondary == .lit)
+                    .opacity(
+                        handleShown
+                            ? 1
+                            : 0
+                    )
+                    .animation(
+                        reduceMotion
+                            ? nil
+                            : handleShown
+                                ? .easeOut(duration: 0.2)
+                                : .easeInOut(duration: 0.3),
+                        value: handleShown
+                    )
+                    .allowsHitTesting(handleShown)
                     .padding(.bottom, layout.isCompact
                         ? Self.compactHandleBottom
                         : Self.handleBottom + layout.bottomInset)
