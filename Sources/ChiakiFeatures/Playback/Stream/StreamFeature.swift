@@ -385,6 +385,9 @@ public struct StreamFeature {
         /// The hidden-screen notice's Home button took the controller from the game, or gave it back.
         case homeHoldsController(Bool)
 
+        /// A banner or the stream chrome began or stopped showing over the playing picture.
+        case pictureCovered(Bool)
+
         /// The text of the console keyboard changed.
         case keyboardEdited(UUID, String)
 
@@ -433,6 +436,8 @@ public struct StreamFeature {
         case deadline
         /// The datacenter choice countdown.
         case datacenterTick
+        /// Telling the player what covers the picture, of which only the latest counts.
+        case pictureCovered
         /// The cloud loading artwork fetch.
         case loadingArt
         /// The rest notice timer.
@@ -1308,6 +1313,12 @@ extension StreamFeature {
         case .homeHoldsController(let held):
             state.homeHoldsController = held && state.displayProhibited && state.status == .playing
             return .none
+        case .pictureCovered(let covered):
+            let session = streamSession
+            return .run { _ in
+                await session.applyPictureCovered(covered)
+            }
+            .cancellable(id: CancelID.pictureCovered, cancelInFlight: true)
         case let .keyboardEdited(id, text):
             return keyboard(.edited(id, text), state: &state)
         case let .keyboardFinished(id, accepted):

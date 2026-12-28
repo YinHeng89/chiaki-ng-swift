@@ -25,6 +25,17 @@ typedef void (^CNInterpolatedFrameHandler)(CVPixelBufferRef frame, BOOL generate
 /// Whether the screen shows a slower generated rate evenly, which stepping down to 1 goes to;
 /// without one, several frames between are kept until falling behind turns frame generation off.
 @property(nonatomic) BOOL fallbackAvailable;
+/// Reads how many generated frames the screen has dropped so far. A screen that drops most of them,
+/// window after window, counts as interpolation too slow for several frames between, as the
+/// frames come too late to have ticks of their own. Called on the delivery path, so it must not
+/// block.
+@property(atomic, copy, nullable) NSUInteger (^screenDrops)(void);
+/// Judges no window for a few seconds, as while the screen changes its rate, so frames it drops
+/// meanwhile do not step frame generation down.
+- (void)settle;
+/// Whether the app's own menu or a panel covers the picture, which makes the screen drop
+/// generated frames that say nothing about the device: they do not count while it does.
+@property(nonatomic) BOOL menuOverPicture;
 - (void)setSourceFrameRate:(NSInteger)frameRate;
 - (void)setEnabled:(BOOL)enabled;
 /// How many frames to generate between two decoded ones, from 1 to 3.

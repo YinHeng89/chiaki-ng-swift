@@ -162,6 +162,15 @@ typedef struct {
 /// Called on the main thread when frame generation steps down further than it started, with how
 /// far, so the app can remember it for this device.
 @property(nonatomic, copy, nullable) void (^frameGenerationSteppedDown)(NSInteger stepDown);
+/// Judges frame generation's keeping up for none of the next few seconds, as while the screen
+/// changes its rate, so frames it drops meanwhile do not step it down.
+- (void)settleFrameGeneration;
+/// Whether the app's own menu or a panel covers the picture, so the generated frames the screen
+/// drops meanwhile do not step frame generation down.
+@property(nonatomic) BOOL menuOverPicture;
+/// Whether the app's banners or the stream chrome show over the picture, which counts as
+/// ``menuOverPicture`` does.
+@property(nonatomic) BOOL overlaysOverPicture;
 /// Called once on the main thread when a generated frame is next shown after this is set.
 @property(nonatomic, copy, nullable) void (^frameGenerationStarted)(void);
 /// Called on the main thread when the stream's frame rate changes, as when a guest stream turns out
@@ -226,6 +235,9 @@ typedef struct {
 @property(nonatomic, readonly) NSUInteger decodedFrames;
 - (chiaki_bridge::StreamStatistics)streamStatistics;
 - (CNSurfaceStatistics)surfaceStatistics;
+/// Windows shown over the picture, by app or kind and level; see the surface's `windowsAbove`.
+/// Call on the main thread.
+- (NSArray<NSString *> *)windowsAboveStream;
 - (CNRequestedStream)requestedStream;
 @property(nonatomic, readonly, nullable) NSNumber *generatedFrames;
 /// Frame generation's counts: supported, enabled, generated, bypassed and failures, as numbers.

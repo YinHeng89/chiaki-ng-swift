@@ -6,6 +6,8 @@ import Foundation
 ///
 /// A step down is remembered only once two streams in a row stepped down, so a moment's trouble, as from the
 /// network, in one stream does not hold back the next; a stream that keeps up starts the count again.
+/// Every step down counts, the screen's too: a switch from the faster rate partway through a stream costs more
+/// than the faster rate gains, so a device that cannot hold it starts at the slower rate.
 ///
 /// Kept in this device's own preferences, apart from the settings that are exported, and keyed by the device
 /// model, so preferences copied to another device do not carry it over. A step down is forgotten after a month,
@@ -25,9 +27,15 @@ struct FrameGenerationMemory {
         var upscaler: String?
         /// The slower rate stepping down goes to, or 0 when there is none, which depends on the screen.
         var fallbackRate = 0
+        /// Whether Low Power Mode held the screen slower, which keeps its step downs apart from those of the
+        /// device at full speed.
+        var lowPower = false
 
         fileprivate var text: String {
             "\(sourceFPS)>\(rate)>\(fallbackRate) \(height)>\(outputHeight) \(upscaler ?? "none")"
+                + (lowPower
+                    ? " low power"
+                    : "")
         }
     }
 

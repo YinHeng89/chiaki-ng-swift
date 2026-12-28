@@ -22,6 +22,7 @@ struct StreamView<Starting: View>: View {
     @Environment(\.menuNavigator) private var navigator
     @Environment(\.streamStopTrace) private var stopTrace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.streamChromeVisibleCorners) private var chromeCorners
     /// The stream.
     let store: StoreOf<StreamFeature>
     /// The voice chat on this device, which the stream menu's Voice chat panel controls while it joins or is live.
@@ -32,6 +33,8 @@ struct StreamView<Starting: View>: View {
     @MenuFocusState private var copyFocused: Bool
     @MenuFocusState private var homeFocus: String?
     @State private var hostWindow: PlatformWindow?
+    /// Whether the on-screen gamepad or touchpad shows over the picture.
+    @State private var gamepadCovers = false
 
     /// The screen.
     var body: some View {
@@ -89,6 +92,18 @@ struct StreamView<Starting: View>: View {
         .onChange(of: store.status, initial: true) { _, status in
             updateNavigation(for: status)
         }
+        .onPreferenceChange(PictureCoveredKey.self) { covered in
+            Task { @MainActor in
+                gamepadCovers = covered
+            }
+        }
+        .onChange(of: pictureCovered, initial: true) { _, covered in
+            store.send(.view(.pictureCovered(covered)))
+        }
+        .onDisappear {
+            // Nothing of this view covers a picture once it is gone, whatever it showed last
+            store.send(.view(.pictureCovered(false)))
+        }
         .modifier(StreamNavigationMirror(active: store.controllerNavigationActive))
         .onMenuExitCommand {
             guard !(navigator?.inputGate.isBlocking ?? false) else {
@@ -101,7 +116,23 @@ struct StreamView<Starting: View>: View {
     }
 }
 
+/// Whether something the app draws inside the stream's surface, as the on-screen gamepad, shows over the picture.
+struct PictureCoveredKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 extension StreamView {
+    /// Whether a banner, the stream menu, the on-screen gamepad or the stream chrome shows over the playing picture, drawn over it so the screen drops
+    /// generated frames.
+    private var pictureCovered: Bool {
+        store.status == .playing && (!chromeCorners.isEmpty || gamepadCovers || store.menu.navigation.isActive
+            || store.toasts.phase != .idle || store.toasts.recording != nil || store.closingNotice != nil)
+    }
+
     @ViewBuilder private var reconnecting: some View {
         if let attempt = store.session.reconnectAttempt {
             VStack(spacing: 10) {

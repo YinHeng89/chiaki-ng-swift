@@ -84,6 +84,8 @@ final class StreamPlayers {
     /// Binds the pipeline, chooses player one and starts reading the keyboard.
     func begin() {
         lights.adopt(configured: configuration.lightbars)
+        // A stream can start with a menu or panel already holding input, before any change of phase
+        environment.player.menuOverPicture = phase == .suspended
         pipelineToken = environment.pipeline.bind(player: environment.player) { [weak self] action in
             self?.perform(action)
         }
@@ -248,6 +250,9 @@ final class StreamPlayers {
         @Dependency(\.logger) var logger
         logger.enqueue(.controllerDiagnostic(message))
         phase = next
+        // Input leaves the stream while the app's own menu or a panel covers it, whose drawing over the picture
+        // makes the screen drop generated frames
+        environment.player.menuOverPicture = next == .suspended
         overlay.interrupt()
         environment.sendVirtualGamepad(.releasedAll)
         clear()

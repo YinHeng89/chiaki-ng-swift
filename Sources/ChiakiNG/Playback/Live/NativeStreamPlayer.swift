@@ -48,6 +48,37 @@ final class NativeStreamPlayer: StreamPlayer {
     /// The frame rate the stream turned out at, where it differs from the one it was configured for, as a guest
     /// stream's can; later configurations keep to it.
     private var streamFrameRate: Int?
+    /// Whether Low Power Mode was on when frame generation was last worked out, and what follows its changes.
+    private var configuredLowPower = false
+    /// The screen's fastest rate the rates were worked out for, which can be slower than it reports later.
+    private var configuredScreenMaximum = 0
+    private var powerObserver: NSObjectProtocol?
+
+    /// Whether the rates Low Power Mode turning on brings start with frame generation stepped off, as it was.
+    private var carriesStepOff = false
+
+    /// Whether the app's banners, the on-screen gamepad or the stream chrome show over the picture, as last told.
+    static var pictureCovered = false
+
+    /// Whether Low Power Mode is on: it slows interpolation on any screen, a Mac's too, so what frame generation
+    /// keeps up with is remembered apart.
+    private static var lowPowerMode: Bool {
+        ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    /// The most frames per second the screen shows now, at most 60 in Low Power Mode on iPhone and iPad, which
+    /// holds a fast screen there.
+    private static func screenMaximum(lowPower: Bool) -> Int {
+        let reported = PlaybackWindowControl.displayMaximumFramesPerSecond
+        #if os(iOS)
+            guard lowPower else {
+                return reported
+            }
+            return min(reported, 60)
+        #else
+            return reported
+        #endif
+    }
 
     /// What the picture was configured with.
     private struct ConfiguredPicture {
@@ -91,6 +122,82 @@ final class NativeStreamPlayer: StreamPlayer {
         }
         self.native = native
         native.extendedFeedbackEnabled = true
+        // A player that replaces another, as on a reconnect, starts knowing what covers the picture
+        native.overlaysOverPicture = Self.pictureCovered
+        powerObserver = NotificationCenter.default.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.lowPowerChanged()
+            }
+        }
+    }
+
+    isolated deinit {
+        if let powerObserver {
+            NotificationCenter.default.removeObserver(powerObserver)
+        }
+    }
+
+    /// Works frame generation out again when Low Power Mode turns on or off: it changes seldom and on purpose,
+    /// unlike how warm the device runs, so following it both ways never switches the rate back and forth.
+    private func lowPowerChanged() {
+        guard Self.lowPowerMode != configuredLowPower, configuredPicture != nil else {
+            return
+        }
+        // The screen changes its rate with it, and frames it drops meanwhile say nothing
+        native.settleFrameGeneration()
+        #if !os(iOS)
+            // A Mac's screen keeps its rate as Low Power Mode turns off, so there is nothing to wait for
+            if !Self.lowPowerMode {
+                configureAgain()
+                return
+            }
+        #endif
+        guard Self.lowPowerMode else {
+            // The screen can still report its slower rate just after Low Power Mode turns off, so it is read once
+            // it has changed, for one switch rather than two
+            Task { @MainActor [weak self] in
+                // Read each second for up to half a minute until it reports a faster rate than the rates were
+                // worked out for, whatever configured them meanwhile
+                for second in 1 ... 30 {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard let self, !Self.lowPowerMode else {
+                        return
+                    }
+                    let faster = Self.screenMaximum(lowPower: false) > self.configuredScreenMaximum
+                    if faster || (second == 30 && self.configuredLowPower) {
+                        self.configureAgain()
+                        return
+                    }
+                }
+            }
+            return
+        }
+        // Frames shown at the stream's rate, in this stream or remembered from earlier ones, stay so in Low Power
+        // Mode, which only slows the device further, rather than trying frame generation again; a step down to fewer
+        // frames between means another rate there
+        // The new rates start stepped off, before frame generation is turned on for them, so it never shows
+        carriesStepOff = stepDownKey.map {
+            max(frameGenerationMemory.stepDown(for: $0), streamStepDowns[$0] ?? 0) >= 2
+        } ?? false
+        configureAgain()
+        carriesStepOff = false
+    }
+
+    /// Works the picture last configured out again, for a screen whose fastest rate changed.
+    private func configureAgain() {
+        guard let picture = configuredPicture else {
+            return
+        }
+        configure(
+            output: picture.output,
+            upscaler: picture.upscaler,
+            nativeHeight: picture.nativeHeight,
+            sourceFPS: streamFrameRate ?? picture.sourceFPS,
+            generated120: picture.generated120,
+            chosen: picture.chosen
+        )
     }
 
     /// Creates the input for this player's stream; the player keeps a weak reference so couch commands reach it.
@@ -141,6 +248,17 @@ final class NativeStreamPlayer: StreamPlayer {
         Self.statistics(of: native)
     }
 
+    /// A native player's statistics for the stream's health line: ``statistics(of:)`` and the windows over the
+    /// picture, which take a query of every window on screen, so they are read only as often as that line.
+    ///
+    /// - Parameter native: The player.
+    /// - Returns: The statistics.
+    static func healthStatistics(of native: CNLiveVideoPlayer) -> RenderStatistics {
+        var statistics = statistics(of: native)
+        statistics.windowsAboveStream = native.windowsAboveStream()
+        return statistics
+    }
+
     /// A native player's statistics: the core's, the renderer's and the stream it asked for.
     ///
     /// - Parameter native: The player.
@@ -149,6 +267,19 @@ final class NativeStreamPlayer: StreamPlayer {
         var statistics = StreamStatisticsReader.statistics(of: native.streamStatistics())
         read(native.surfaceStatistics(), into: &statistics)
         read(native.requestedStream(), into: &statistics)
+        statistics.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        statistics.thermalState = switch ProcessInfo.processInfo.thermalState {
+        case .nominal:
+            "nominal"
+        case .fair:
+            "fair"
+        case .serious:
+            "serious"
+        case .critical:
+            "critical"
+        @unknown default:
+            "unknown"
+        }
         statistics.frameGenerationGenerated = native.generatedFrames?.intValue
         let generation = native.frameGenerationStatistics
         // The counts are read while frame generation is off too, so turning it back on counts only what
@@ -159,7 +290,7 @@ final class NativeStreamPlayer: StreamPlayer {
         statistics.frameGenerationMicroseconds = generation["processedMicroseconds"]?.intValue ?? 0
         statistics.frameGenerationSlow = generation["slow"]?.intValue ?? 0
         statistics.frameGenerationLate = generation["late"]?.intValue ?? 0
-        statistics.frameGenerationBackoffs = generation["backoffs"]?.intValue ?? 0
+        statistics.frameGenerationStepDowns = generation["stepDowns"]?.intValue ?? 0
         if generation["enabled"]?.boolValue == true {
             statistics.frameGenerationSupported = generation["supported"]?.boolValue ?? false
             statistics.frameGenerationProblem = native.frameGenerationProblem
@@ -599,10 +730,13 @@ extension NativeStreamPlayer {
                 )
             }
         }
-        let rates = PresentationFrameRate.generatedRates(
-            sourceFPS: sourceFPS,
-            displayMaximum: PlaybackWindowControl.displayMaximumFramesPerSecond
-        )
+        // Low Power Mode holds a fast screen at 60 Hz, so frames are generated for that from the start, apart from
+        // the device at full speed
+        let lowPower = Self.lowPowerMode
+        let screen = Self.screenMaximum(lowPower: lowPower)
+        let rates = PresentationFrameRate.generatedRates(sourceFPS: sourceFPS, displayMaximum: screen)
+        configuredLowPower = lowPower
+        configuredScreenMaximum = screen
         let rate = rates.last
         native.frameGenerationRate = rate ?? 0
         // Stepping down goes to the next slower rate the screen shows evenly, if there is one
@@ -614,7 +748,8 @@ extension NativeStreamPlayer {
                 height: nativeHeight,
                 outputHeight: outputHeight,
                 upscaler: upscaler,
-                fallbackRate: rates.dropLast().last ?? 0
+                fallbackRate: rates.dropLast().last ?? 0,
+                lowPower: lowPower
             )
         }
         return (rate, key)
@@ -630,13 +765,16 @@ extension NativeStreamPlayer {
     private func applyStepDownMemory(for key: FrameGenerationMemory.Key?, chosen: Bool, generating: Bool) {
         if chosen, generatingFrames == false {
             // Turning frame generation on during a stream tries the fastest rate again, even after it proved too
-            // slow here before
-            if let key {
+            // slow in earlier streams, as turning it on starts the memory afresh; turned off and on again, it starts
+            // where this stream already stepped down to
+            if let key, streamStepDowns[key] == nil {
                 frameGenerationMemory.forget(key)
             }
-            streamStepDowns = [:]
-            native.rememberedStepDown = 0
+            native.rememberedStepDown = key.flatMap { streamStepDowns[$0] } ?? 0
         } else if key != stepDownKey {
+            if carriesStepOff, let key {
+                streamStepDowns[key] = 2
+            }
             // A stream, or a new screen or picture size, starts from what proved too slow for it before, in
             // earlier streams or earlier in this one
             native.rememberedStepDown = key.map {
@@ -673,13 +811,13 @@ extension NativeStreamPlayer {
                     guard let self else {
                         return
                     }
-                    self.streamStepDowns[key] = max(self.streamStepDowns[key] ?? 0, stepDown)
                     // Stepping down before a generated frame was shown on time still makes this a stream for
                     // these rates
                     if !self.startedKeys.contains(key) {
                         self.startedKeys.append(key)
                         memory.streamStarted(for: key)
                     }
+                    self.streamStepDowns[key] = max(self.streamStepDowns[key] ?? 0, stepDown)
                     memory.remember(stepDown, for: key)
                 }
             }

@@ -24,6 +24,16 @@
 - (void)setFramesBetween:(NSInteger)count {
 }
 
+- (void)settle {
+}
+
+- (void)setMenuOverPicture:(BOOL)over {
+}
+
+- (BOOL)menuOverPicture {
+  return NO;
+}
+
 - (void)offer:(CVPixelBufferRef)frame handler:(CNInterpolatedFrameHandler)handler {
   if (atomic_load_explicit(&_stopped, memory_order_relaxed)) {
     return;
@@ -75,20 +85,25 @@
 #import <CoreMedia/CoreMedia.h>
 #import <IOSurface/IOSurfaceRef.h>
 #import <QuartzCore/QuartzCore.h>
+#if TARGET_OS_OSX
+#import <AppKit/AppKit.h>
+#else
+#import <UIKit/UIKit.h>
+#endif
 #import <VideoToolbox/VTFrameProcessor.h>
 #import <VideoToolbox/VTFrameProcessor_LowLatencyFrameInterpolation.h>
 #include <pthread.h>
 
-/// How many frames each check of whether interpolations keep up covers, and how long frames are
-/// passed straight on when they do not.
+/// How many frames each check of whether interpolations keep up covers.
 static const NSUInteger CNFrameInterpolationCheckFrames = 60;
-static const CFTimeInterval CNFrameInterpolationBackOffSeconds = 10;
-/// Back-offs in one stream after which frames are shown at the stream's rate for the rest of it.
-static const NSUInteger CNFrameInterpolationBackOffsToGiveUp = 3;
-/// How soon after the last a back-off has to come to count toward giving up.
-static const CFTimeInterval CNFrameInterpolationBackOffMemorySeconds = 120;
 /// The most frames generated between two decoded ones, as for a 30 fps stream shown at 120.
 static const NSUInteger CNMostFramesBetween = 3;
+/// How long after the app comes back to the foreground no window is judged: the decoder restarts
+/// from a keyframe and the interpolator from a new session, so the first seconds are slower than
+/// the device.
+static const CFTimeInterval CNFrameInterpolationSettleSeconds = 5;
+/// The longest no window is judged while the app is only inactive and its stream still shows.
+static const CFTimeInterval CNFrameInterpolationInactiveSeconds = 10;
 
 @implementation CNFrameInterpolationClient {
   dispatch_queue_t _queue;
@@ -133,28 +148,40 @@ static const NSUInteger CNMostFramesBetween = 3;
   size_t _declinedHeight;
   OSType _declinedFormat;
   atomic_bool _declining;
-  // Whether frames are passed straight on for a while because interpolations kept finishing too
-  // late, and until when; and the value of `declining` the player last heard
-  atomic_bool _backingOff;
-  CFTimeInterval _backingOffUntil;
+  // The value of `declining` the player last heard
   atomic_bool _reportedDeclining;
   // Frames offered since the last check, and how many of them arrived while the interpolator was
   // still busy, which costs a generated frame
   NSUInteger _recentOffers;
-  NSUInteger _recentShownStraight;
   NSUInteger _recentWaited;
   NSUInteger _strugglingWindows;
+  // The last judged windows, newest in the lowest bit, set where interpolations took too long even
+  // for one frame between
+  uint8_t _lateWindows;
   BOOL _graceWindow;
+  // Before this time no window is judged: while the app is in the background, and for a while
+  // after it comes back, frames stop and restart with the decoder, so they say nothing about the
+  // device
+  CFTimeInterval _judgeAfter;
+  // Struggling windows in a row that were slow only because the screen dropped generated frames,
+  // which names the screen as the reason for a step down
+  NSUInteger _screenOnlyWindows;
+  NSArray *_activityObservers;
+  // On a Mac, the observer of switches of Space, which the workspace's own centre posts
+  id<NSObject> _spaceObserver;
   uint64_t _windowProcessed;
   uint64_t _windowMicroseconds;
+  // Frames generated, and generated frames the screen dropped, when the window started
+  NSUInteger _windowGenerated;
+  NSUInteger _windowDrops;
   atomic_int _stepDown;
-  // Back-offs close together since the step down was last set, counted on the delivery path
-  NSUInteger _streamBackoffs;
-  CFTimeInterval _lastBackoff;
   atomic_bool _fallbackAvailable;
+  // Whether the app's own menu or a panel covers the picture
+  atomic_bool _menuOverPicture;
   atomic_uint _framesBetweenNow;
   _Atomic NSUInteger _late;
-  _Atomic NSUInteger _backoffs;
+  // Times frame generation stepped down to fewer frames between or to the stream's rate
+  _Atomic NSUInteger _stepDowns;
   // How long interpolations took in all, and how many took longer than a source frame
   _Atomic uint64_t _processedMicroseconds;
   _Atomic NSUInteger _processed;
@@ -177,7 +204,114 @@ static const NSUInteger CNMostFramesBetween = 3;
   dispatch_queue_attr_t urgent =
       dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
   _queue = dispatch_queue_create("io.github.chiaki-ng.frame-interpolation", urgent);
+  [self watchActivity];
   return self;
+}
+
+/// Holds judging while the app is in the background, as with Control Center or another app over
+/// it, and for ``CNFrameInterpolationSettleSeconds`` after it comes back. Only inactive, as under a
+/// glance at Control Center or a banner, it holds for at most
+/// ``CNFrameInterpolationInactiveSeconds``: beside another app on an iPad the stream still shows,
+/// and is judged again after that. On a Mac it holds while the app is hidden, and for a moment
+/// after a switch of Space, as with Mission Control.
+- (void)watchActivity {
+  __weak CNFrameInterpolationClient *weakSelf = self;
+#if !TARGET_OS_OSX
+  NSNotificationCenter *centre = NSNotificationCenter.defaultCenter;
+  id<NSObject> backgrounded = [centre addObserverForName:UIApplicationDidEnterBackgroundNotification
+                                                  object:nil
+                                                   queue:nil
+                                              usingBlock:^(NSNotification *note) {
+                                                [weakSelf holdJudgingUntil:INFINITY];
+                                              }];
+  id<NSObject> foregrounded = [centre
+      addObserverForName:UIApplicationWillEnterForegroundNotification
+                  object:nil
+                   queue:nil
+              usingBlock:^(NSNotification *note) {
+                [weakSelf
+                    holdJudgingUntil:CACurrentMediaTime() + CNFrameInterpolationSettleSeconds];
+              }];
+  id<NSObject> resigned =
+      [centre addObserverForName:UIApplicationWillResignActiveNotification
+                          object:nil
+                           queue:nil
+                      usingBlock:^(NSNotification *note) {
+                        [weakSelf holdJudgingAtLeastUntil:CACurrentMediaTime() +
+                                                          CNFrameInterpolationInactiveSeconds];
+                      }];
+  id<NSObject> activated = [centre
+      addObserverForName:UIApplicationDidBecomeActiveNotification
+                  object:nil
+                   queue:nil
+              usingBlock:^(NSNotification *note) {
+                [weakSelf
+                    holdJudgingUntil:CACurrentMediaTime() + CNFrameInterpolationSettleSeconds];
+              }];
+  _activityObservers = @[ backgrounded, foregrounded, resigned, activated ];
+#else
+  NSNotificationCenter *centre = NSNotificationCenter.defaultCenter;
+  id<NSObject> hidden = [centre addObserverForName:NSApplicationDidHideNotification
+                                            object:nil
+                                             queue:nil
+                                        usingBlock:^(NSNotification *note) {
+                                          [weakSelf holdJudgingUntil:INFINITY];
+                                        }];
+  id<NSObject> shown = [centre
+      addObserverForName:NSApplicationDidUnhideNotification
+                  object:nil
+                   queue:nil
+              usingBlock:^(NSNotification *note) {
+                [weakSelf
+                    holdJudgingUntil:CACurrentMediaTime() + CNFrameInterpolationSettleSeconds];
+              }];
+  _activityObservers = @[ hidden, shown ];
+  _spaceObserver = [NSWorkspace.sharedWorkspace.notificationCenter
+      addObserverForName:NSWorkspaceActiveSpaceDidChangeNotification
+                  object:nil
+                   queue:nil
+              usingBlock:^(NSNotification *note) {
+                [weakSelf settle];
+              }];
+#endif
+}
+
+- (void)setMenuOverPicture:(BOOL)over {
+  if (atomic_exchange_explicit(&_menuOverPicture, over, memory_order_relaxed) == over) {
+    return;
+  }
+  // Drops are counted once the screen replaces frames, so those from while it covered the picture
+  // can land in the window it changes in: that window says nothing of drops, as it no longer
+  // generated a frame for each offered since. How long interpolation takes still counts
+  pthread_mutex_lock(&_deliveryLock);
+  _windowGenerated = atomic_load_explicit(&_generated, memory_order_relaxed);
+  _windowDrops = [self screenDropCount];
+  pthread_mutex_unlock(&_deliveryLock);
+}
+
+- (BOOL)menuOverPicture {
+  return atomic_load_explicit(&_menuOverPicture, memory_order_relaxed);
+}
+
+- (void)settle {
+  [self holdJudgingAtLeastUntil:CACurrentMediaTime() + CNFrameInterpolationSettleSeconds];
+}
+
+/// Judges no window before a time, or later where a hold already lasts longer, as while the app
+/// is in the background, which only its return lifts; and starts counting afresh.
+- (void)holdJudgingAtLeastUntil:(CFTimeInterval)time {
+  pthread_mutex_lock(&_deliveryLock);
+  _judgeAfter = MAX(_judgeAfter, time);
+  [self restartWindows];
+  pthread_mutex_unlock(&_deliveryLock);
+}
+
+/// Judges no window before a time, and starts counting afresh.
+- (void)holdJudgingUntil:(CFTimeInterval)time {
+  pthread_mutex_lock(&_deliveryLock);
+  _judgeAfter = time;
+  [self restartWindows];
+  pthread_mutex_unlock(&_deliveryLock);
 }
 
 /// Whether the interpolator runs here for frames of a size, within its limits on this device.
@@ -259,7 +393,6 @@ static const NSUInteger CNMostFramesBetween = 3;
     pthread_mutex_lock(&self->_deliveryLock);
     [self restartWindows];
     pthread_mutex_unlock(&self->_deliveryLock);
-    [self setBackingOff:NO];
   });
 }
 
@@ -341,22 +474,14 @@ static const NSUInteger CNMostFramesBetween = 3;
     pthread_mutex_unlock(&_deliveryLock);
     return;
   }
-  const BOOL backingOff = [self countOffer];
-  if (_busy && !_held && !backingOff && atomic_load_explicit(&_enabled, memory_order_relaxed)) {
+  [self countOffer];
+  if (_busy && !_held && atomic_load_explicit(&_enabled, memory_order_relaxed)) {
     _held = CVPixelBufferRetain(frame);
     _heldHandler = handler;
     pthread_mutex_unlock(&_deliveryLock);
     return;
   }
   uint64_t ticket = ++_generation;
-  if (backingOff && !_busy) {
-    _delivering++;
-    pthread_mutex_unlock(&_deliveryLock);
-    atomic_fetch_add_explicit(&_bypassed, 1, memory_order_relaxed);
-    handler(frame, NO);
-    [self endDelivery];
-    return;
-  }
   if (_busy) {
     // Frames arrive faster than they are generated from: show them all now, in order
     CVPixelBufferRef waiting = _inFlight;
@@ -366,9 +491,6 @@ static const NSUInteger CNMostFramesBetween = 3;
     _held = NULL;
     _heldHandler = nil;
     _delivering++;
-    if (atomic_load_explicit(&_enabled, memory_order_relaxed)) {
-      _recentShownStraight++;
-    }
     pthread_mutex_unlock(&_deliveryLock);
     atomic_fetch_add_explicit(&_bypassed, 1, memory_order_relaxed);
     if (waiting) {
@@ -642,8 +764,7 @@ static const NSUInteger CNMostFramesBetween = 3;
 }
 
 - (BOOL)declining {
-  return atomic_load_explicit(&_declining, memory_order_relaxed) ||
-         atomic_load_explicit(&_backingOff, memory_order_relaxed);
+  return atomic_load_explicit(&_declining, memory_order_relaxed);
 }
 
 - (NSInteger)stepDown {
@@ -670,34 +791,14 @@ static const NSUInteger CNMostFramesBetween = 3;
     stepDown = 0;
   }
   pthread_mutex_lock(&_deliveryLock);
-  // A new start: earlier windows and back-offs no longer count
-  _streamBackoffs = 0;
-  const BOOL wasBackingOff = atomic_load_explicit(&_backingOff, memory_order_relaxed);
-  _backingOffUntil = 0;
-  atomic_store_explicit(&_backingOff, false, memory_order_relaxed);
+  // A new start: earlier windows no longer count
   atomic_store_explicit(&_stepDown, (int)MIN(MAX(stepDown, 0), 2), memory_order_relaxed);
   [self restartWindows];
   pthread_mutex_unlock(&_deliveryLock);
-  if (wasBackingOff) {
-    // Ended as a back-off ends by itself: the player hears of it, and the first frame generated
-    // after it does not blend in one from before
-    dispatch_async(_queue, ^{
-      if (self->_previous) {
-        CVPixelBufferRelease(self->_previous);
-        self->_previous = NULL;
-      }
-      [self reportDeclining];
-    });
-  }
 }
 
 - (void)setDeclining:(BOOL)declining {
   atomic_store_explicit(&_declining, declining, memory_order_relaxed);
-  [self reportDeclining];
-}
-
-- (void)setBackingOff:(BOOL)backingOff {
-  atomic_store_explicit(&_backingOff, backingOff, memory_order_relaxed);
   [self reportDeclining];
 }
 
@@ -713,37 +814,21 @@ static const NSUInteger CNMostFramesBetween = 3;
   }
 }
 
-/// Counts a frame offered while frame generation is on, and backs off for a while when the
-/// interpolator cannot keep up: generated frames would come late or be lost, and pacing at the
-/// generated rate would only space decoded frames unevenly. With three frames between, it first
-/// drops to one. Called with the delivery lock held.
+/// Counts a frame offered while frame generation is on, and steps down once, for the rest of the
+/// stream, when the interpolator keeps failing to keep up: generated frames would come late or be
+/// lost, and pacing at the generated rate would only space decoded frames unevenly. With several
+/// frames between it steps down to fewer, else to the stream's own rate; it never steps back up
+/// within the stream, as each switch of rate shows. Called with the delivery lock held.
 
-///
-/// - Returns: Whether the frame is passed straight on while backing off.
-- (BOOL)countOffer {
+- (void)countOffer {
   if (!atomic_load_explicit(&_enabled, memory_order_relaxed)) {
-    return NO;
+    return;
   }
   const CFTimeInterval now = CACurrentMediaTime();
-  if (atomic_load_explicit(&_backingOff, memory_order_relaxed)) {
-    if (now < _backingOffUntil) {
-      return YES;
-    }
-    [self restartWindows];
-    atomic_store_explicit(&_backingOff, false, memory_order_relaxed);
-    dispatch_async(_queue, ^{
-      // The first frame generated after backing off must not blend in one from before it
-      if (self->_previous) {
-        CVPixelBufferRelease(self->_previous);
-        self->_previous = NULL;
-      }
-      [self reportDeclining];
-    });
-  }
   _recentOffers++;
   _recentWaited += _busy ? 1 : 0;
   if (_recentOffers < CNFrameInterpolationCheckFrames) {
-    return NO;
+    return;
   }
   // Judged by the average interpolation, however few finished: three frames between must keep
   // within a decoded frame's time, and stepping back allows a quarter more. A quarter of the frames
@@ -754,87 +839,87 @@ static const NSUInteger CNMostFramesBetween = 3;
   const uint64_t microseconds =
       atomic_load_explicit(&_processedMicroseconds, memory_order_relaxed) - _windowMicroseconds;
   const uint64_t budget = 1000000 / (uint64_t)MAX(_sourceFrameRate, 1);
-  const BOOL behind = _recentShownStraight * 4 > _recentOffers;
   // Only interpolations measured too slow, or none finishing in a whole window while most frames
   // waited for them: frames the network bunched say nothing about the device
   const BOOL stalled = processed == 0 && _recentWaited * 2 > _recentOffers;
-  const BOOL slow = stalled || (processed > 0 && microseconds > budget * processed);
-  // Over a frame's time on average while most frames wait for the interpolator, it can never catch
-  // up
-  const BOOL lagging =
-      processed > 0 && microseconds > budget * processed && _recentWaited * 2 > _recentOffers;
-  // Interpolation itself too slow, as opposed to frames the network bunched
-  const BOOL tooSlow =
-      stalled || lagging || (processed > 0 && microseconds * 4 > budget * 5 * processed);
-  const BOOL struggling = behind || tooSlow;
+  // Most generated frames dropped by the screen while interpolation takes nearly a frame's time:
+  // they finish together, too late for ticks of their own, so the screen shows a slower rate
+  // unevenly and later than the stream's own frames. Drops while interpolation is quick come from
+  // frames the network bunched, a covered window or a slower screen, and say nothing about the
+  // device
+  const NSUInteger generated =
+      atomic_load_explicit(&_generated, memory_order_relaxed) - _windowGenerated;
+  const NSUInteger drops = [self screenDropCount] - _windowDrops;
+  const BOOL nearlyTooSlow = processed > 0 && microseconds * 4 > budget * 3 * processed;
+  // Only on iPhone and iPad, whose screen can be held slower than asked; on a Mac drops come from
+  // windows over the stream, Mission Control or another Space. And only in a window that generated
+  // a frame for each it was offered at least, as drops are counted once the screen replaces frames,
+  // so those of a burst before can land in the next window
+#if TARGET_OS_OSX
+  const BOOL dropped = NO;
+  (void)drops;
+#else
+  // Nor while the app's own menu or a panel covers the picture
+  const BOOL dropped = nearlyTooSlow && generated >= _recentOffers && drops * 2 > generated &&
+                       !atomic_load_explicit(&_menuOverPicture, memory_order_relaxed);
+#endif
+  // Interpolation itself too slow, as opposed to frames the network bunched: over a frame's time
+  // on average, it falls further behind with every frame, even with one frame between
+  const BOOL tooSlow = stalled || (processed > 0 && microseconds > budget * processed);
+  const BOOL slow = tooSlow || dropped;
   const BOOL grace = _graceWindow;
   [self startWindow];
   if (grace) {
     // The first window after a change, as a new session starts, is not judged
-    return NO;
+    return;
+  }
+  // While the app settles after it was in the background, or for a while it is only inactive,
+  // nothing counts toward a step down
+  const BOOL settling = now < _judgeAfter;
+  if (!settling) {
+    _lateWindows = (uint8_t)((_lateWindows << 1) | (tooSlow ? 1 : 0)) & 0x1F;
   }
   // Only interpolations too slow for several frames between count toward giving them up
-  _strugglingWindows = slow ? _strugglingWindows + 1 : 0;
+  _strugglingWindows = slow && !settling ? _strugglingWindows + 1 : 0;
+  // The screen is blamed only while the struggling windows were slow from its drops alone
+  _screenOnlyWindows = slow && !settling && !tooSlow ? _screenOnlyWindows + 1 : 0;
   // Several frames between can give way to fewer only where the screen shows a slower rate evenly
-  const BOOL several = atomic_load_explicit(&_framesBetweenNow, memory_order_relaxed) >= 2 &&
+  const BOOL several = !settling &&
+                       atomic_load_explicit(&_framesBetweenNow, memory_order_relaxed) >= 2 &&
                        atomic_load_explicit(&_stepDown, memory_order_relaxed) == 0 &&
                        atomic_load_explicit(&_fallbackAvailable, memory_order_relaxed);
-  if (!struggling && !(several && slow)) {
-    return NO;
-  }
-  if (several && slow && _strugglingWindows < 2) {
-    // A moment's slowdown does not give up several frames between
-    return NO;
-  }
   if (several && slow) {
+    if (_strugglingWindows < 2) {
+      // A moment's slowdown does not give up several frames between
+      return;
+    }
     // The player switches to the slower rate the screen shows evenly, or the stream's own, for the
     // rest of the stream rather than stepping back again and again
+    const BOOL screen = _screenOnlyWindows >= _strugglingWindows;
     [self stepDownTo:1
-                 why:@"several frames between kept taking longer than a frame, so fewer are "
-                     @"generated"];
-    return NO;
+                 why:screen ? @"the screen kept dropping most generated frames, so fewer are "
+                              @"generated"
+                            : @"several frames between kept taking longer than a frame, so "
+                              @"fewer are generated"];
+    return;
   }
-  _backingOffUntil = now + CNFrameInterpolationBackOffSeconds;
-  atomic_fetch_add_explicit(&_backoffs, 1, memory_order_relaxed);
-  if (now - _lastBackoff > CNFrameInterpolationBackOffMemorySeconds) {
-    // Back-offs far apart, as from a network hiccup now and then, do not add up
-    _streamBackoffs = 0;
+  // Too slow even with no fewer frames between to go to: only interpolation itself taking too
+  // long, in 3 of the last 5 windows, as frames the network bunched say nothing about the device
+  // and a slowdown that comes and goes in two windows does not give frame generation up, while one
+  // late every other window still does. Frames are then shown at the stream's rate for the rest of
+  // the stream rather than stuttering
+  if (__builtin_popcount(_lateWindows) >= 3) {
+    [self stepDownTo:2
+                 why:@"interpolation kept falling behind, so frames are shown at the stream's "
+                     @"rate for the rest of the stream"];
   }
-  // Only back-offs from interpolation taking too long count toward stepping down, which is
-  // remembered; frames the network bunched say nothing about the device
-  if (tooSlow) {
-    _lastBackoff = now;
-    _streamBackoffs++;
-  }
-  if (tooSlow && _streamBackoffs >= CNFrameInterpolationBackOffsToGiveUp) {
-    if (several) {
-      [self stepDownTo:1
-                   why:@"interpolation kept falling behind with several frames between, so fewer "
-                       @"are generated"];
-    } else {
-      // Falling behind again and again even with fewer frames between: frames are shown at the
-      // stream's rate for the rest of the stream rather than stuttering every few seconds
-      [self stepDownTo:2
-                   why:@"interpolation kept falling behind, so frames are shown at the stream's "
-                       @"rate for the rest of the stream"];
-    }
-  }
-  atomic_store_explicit(&_backingOff, true, memory_order_relaxed);
-  dispatch_async(_queue, ^{
-    [self
-        noteProblem:[NSString stringWithFormat:@"interpolation kept finishing too late, so frames "
-                                               @"are shown at the stream's rate for %.0f s",
-                                               CNFrameInterpolationBackOffSeconds]];
-    [self reportDeclining];
-  });
-  return NO;
 }
 
-/// Steps frame generation down and tells the player, starting the count of back-offs afresh.
-/// Called with the delivery lock held.
+/// Steps frame generation down for the rest of the stream and tells the player. Called with the
+/// delivery lock held.
 - (void)stepDownTo:(int)stepDown why:(NSString *)why {
   _strugglingWindows = 0;
-  _streamBackoffs = 0;
+  _lateWindows = 0;
   if ([CNFrameInterpolationClient stepDownOff]) {
     dispatch_async(_queue, ^{
       [self
@@ -843,6 +928,7 @@ static const NSUInteger CNMostFramesBetween = 3;
     return;
   }
   atomic_store_explicit(&_stepDown, stepDown, memory_order_relaxed);
+  atomic_fetch_add_explicit(&_stepDowns, 1, memory_order_relaxed);
   dispatch_async(_queue, ^{
     [self noteProblem:why];
     void (^changed)(void) = self.decliningChanged;
@@ -852,23 +938,32 @@ static const NSUInteger CNMostFramesBetween = 3;
   });
 }
 
-/// Starts counting afresh after a change, as when frame generation is turned on, a back-off ends or
-/// the frames between change: earlier windows no longer count, and the first new one is not judged.
+/// Starts counting afresh after a change, as when frame generation is turned on or the frames
+/// between change: earlier windows no longer count, and the first new one is not judged.
 /// Called with the delivery lock held.
 - (void)restartWindows {
   [self startWindow];
   _strugglingWindows = 0;
+  _screenOnlyWindows = 0;
+  _lateWindows = 0;
   _graceWindow = YES;
 }
 
 /// Starts counting a new window of offers. Called with the delivery lock held.
 - (void)startWindow {
   _recentOffers = 0;
-  _recentShownStraight = 0;
   _recentWaited = 0;
   _graceWindow = NO;
   _windowProcessed = atomic_load_explicit(&_processed, memory_order_relaxed);
   _windowMicroseconds = atomic_load_explicit(&_processedMicroseconds, memory_order_relaxed);
+  _windowGenerated = atomic_load_explicit(&_generated, memory_order_relaxed);
+  _windowDrops = [self screenDropCount];
+}
+
+/// How many generated frames the screen has dropped so far, or 0 when nothing reports it.
+- (NSUInteger)screenDropCount {
+  NSUInteger (^screenDrops)(void) = self.screenDrops;
+  return screenDrops ? screenDrops() : 0;
 }
 
 /// Starts a session for frames like this one, unless one is running.
@@ -922,6 +1017,9 @@ static const NSUInteger CNMostFramesBetween = 3;
     _configuration = nil;
     return NO;
   }
+  // A new session is slower than the device at first, however it came to start: as a stream
+  // starts, frame generation is turned on, or its rates or the picture change
+  [self settle];
   NSMutableDictionary *attributes = [_configuration.destinationPixelBufferAttributes mutableCopy];
   attributes[(NSString *)kCVPixelBufferIOSurfacePropertiesKey] = @{};
   attributes[(NSString *)kCVPixelBufferMetalCompatibilityKey] = @YES;
@@ -979,7 +1077,7 @@ static const NSUInteger CNMostFramesBetween = 3;
         @(atomic_load_explicit(&_processedMicroseconds, memory_order_relaxed)),
     @"slow" : @(atomic_load_explicit(&_slow, memory_order_relaxed)),
     @"late" : @(atomic_load_explicit(&_late, memory_order_relaxed)),
-    @"backoffs" : @(atomic_load_explicit(&_backoffs, memory_order_relaxed))
+    @"stepDowns" : @(atomic_load_explicit(&_stepDowns, memory_order_relaxed))
   };
 }
 
@@ -1015,6 +1113,14 @@ static const NSUInteger CNMostFramesBetween = 3;
 }
 
 - (void)dealloc {
+  for (id<NSObject> observer in _activityObservers) {
+    [NSNotificationCenter.defaultCenter removeObserver:observer];
+  }
+#if TARGET_OS_OSX
+  if (_spaceObserver) {
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:_spaceObserver];
+  }
+#endif
   [self resetSession];
   CVPixelBufferRef left[] = {_inFlight, _held, _shownWhileBusy};
   for (size_t index = 0; index < sizeof(left) / sizeof(left[0]); index++) {

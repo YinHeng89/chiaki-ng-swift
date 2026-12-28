@@ -80,6 +80,14 @@ typedef struct {
 - (void)presentWithoutVideo;
 - (void)close;
 - (CNSurfaceStatistics)statistics;
+/// Generated frames the screen had no tick for, because newer frames replaced them while they
+/// waited; read without a lock, so frame generation can check it as frames are offered.
+- (NSUInteger)generatedDrops;
+/// Windows shown over the picture, which make the system composite every frame and can hold the
+/// screen at a slower rate: on a Mac any app's windows above the stream window, on iOS this app's
+/// own; the system's panels on iOS, such as Live Captions, are not visible to apps. Each entry
+/// names the window's app or kind and its level. Call on the main thread.
+- (NSArray<NSString *> *)windowsAbove;
 @end
 
 NS_ASSUME_NONNULL_END

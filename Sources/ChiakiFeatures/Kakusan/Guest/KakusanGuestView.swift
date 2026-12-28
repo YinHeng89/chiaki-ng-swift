@@ -19,6 +19,9 @@ struct KakusanGuestView: View {
     /// The voice chat on this device, which the stream menu's Voice chat panel controls while it joins or is live.
     var voiceChat: StreamVoiceChat?
     @MenuFocusState private var chromeFocus: ChromeFocus?
+    /// Whether the on-screen gamepad or touchpad shows over the picture.
+    @State private var gamepadCovers = false
+    @Environment(\.streamChromeVisibleCorners) private var chromeCorners
 
     var body: some View {
         ZStack {
@@ -98,6 +101,24 @@ struct KakusanGuestView: View {
                     store.send(.leave)
                 }
             }
+        }
+        // The gamepad, the chrome and an open menu make the system composite every frame, which drops generated frames for
+        // reasons that say nothing of the device
+        .onPreferenceChange(PictureCoveredKey.self) { covered in
+            Task { @MainActor in
+                gamepadCovers = covered
+            }
+        }
+        .onChange(
+            of: playing &&
+                (gamepadCovers || !chromeCorners.isEmpty || store.streamMenu?.navigation.isActive == true),
+            initial: true
+        ) {
+            _, covered in
+            store.send(.view(.pictureCovered(covered)))
+        }
+        .onDisappear {
+            store.send(.view(.pictureCovered(false)))
         }
         .overlay {
             if playing, let menu = store.scope(state: \.streamMenu, action: \.streamMenu) {

@@ -61,7 +61,7 @@ public struct StreamHealthWindow {
             \.frameGenerationMicroseconds,
             \.frameGenerationSlow,
             \.frameGenerationLate,
-            \.frameGenerationBackoffs
+            \.frameGenerationStepDowns
         ]
     }
 
@@ -209,6 +209,21 @@ public struct StreamHealthWindow {
             + ", \(growth[\.frameGenerationSlow] ?? 0) of \(processed) slower than a frame"
     }
 
+    /// Describes what can hold the screen at a slower rate: Low Power Mode, how warm the device runs and windows
+    /// over the picture, or nothing when they were not looked at.
+    private func device(_ stats: RenderStatistics) -> String {
+        guard let windows = stats.windowsAboveStream else {
+            return ""
+        }
+        let above = windows.isEmpty
+            ? "none"
+            : windows.joined(separator: ", ")
+        let lowPower = stats.lowPowerMode
+            ? "on"
+            : "off"
+        return "; Low Power Mode \(lowPower), thermal state \(stats.thermalState), windows over the picture: \(above)"
+    }
+
     /// Describes frame generation's last window, or nothing while it is off.
     private func frameGeneration(_ stats: RenderStatistics,
                                  growth: [KeyPath<RenderStatistics, Int>: Int]) -> String {
@@ -224,7 +239,7 @@ public struct StreamHealthWindow {
                 + "failed +\(growth[\.frameGenerationFailures] ?? 0), "
                 + "dropped by the screen +\(growth[\.generatedDrops] ?? 0), "
                 + "too late +\(growth[\.frameGenerationLate] ?? 0), "
-                + "stepped back +\(growth[\.frameGenerationBackoffs] ?? 0)"
+                + "stepped down +\(growth[\.frameGenerationStepDowns] ?? 0)"
                 + interpolationTime(growth)
                 + (stats.frameGenerationProblem.map { ", last problem: \($0)" } ?? "")
     }
@@ -273,6 +288,7 @@ public struct StreamHealthWindow {
             + "gap \(stats.deliveryLongestGapMicroseconds / 1000) ms; "
             + "rumble updates \(rumbleUpdates); \(inputDelaySummary); \(controller)"
         message += frameGeneration(stats, growth: growth)
+        message += device(stats)
         message += hdrPeak(stats)
         if stats.presentTiming.sequence != reportedTiming {
             reportedTiming = stats.presentTiming.sequence

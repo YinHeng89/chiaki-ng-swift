@@ -274,6 +274,24 @@ import Testing
     #expect(timing.summary.hasSuffix("; shortest step on screen 16.7 ms (screen up to 120 Hz)"))
 }
 
+@Test func streamHealthNamesWhatCanHoldTheScreenSlower() {
+    var window = StreamHealthWindow()
+    _ = window.poll(at: 0)
+    #expect(!window.report(RenderStatistics(), controller: "pad", at: 0).message.contains("Low Power Mode"))
+    var stats = RenderStatistics()
+    stats.windowsAboveStream = []
+    stats.thermalState = "nominal"
+    #expect(window.report(stats, controller: "pad", at: 5).message
+        .contains("; Low Power Mode off, thermal state nominal, windows over the picture: none"))
+    stats.lowPowerMode = true
+    stats.thermalState = "fair"
+    stats.windowsAboveStream = ["Notch Tool (level 26)", "Clock (level 25)"]
+    #expect(window.report(stats, controller: "pad", at: 10).message
+        .contains(
+            "; Low Power Mode on, thermal state fair, windows over the picture: Notch Tool (level 26), Clock (level 25)"
+        ))
+}
+
 @Test func streamHealthReportsFrameGenerationOnlyWhileItIsOn() {
     var window = StreamHealthWindow()
     _ = window.poll(at: 0)
@@ -289,11 +307,13 @@ import Testing
     stats.frameGenerationProcessed = 300
     stats.frameGenerationMicroseconds = 3_600_000
     stats.frameGenerationSlow = 15
+    stats.frameGenerationStepDowns = 1
     let running = window.report(stats, controller: "pad", at: 5)
     #expect(running.message
         .contains(
             "frame generation supported, generated +300, passed on +0, failed +2, dropped by the screen +0, "
-                + "too late +0, stepped back +0, interpolation 12.0 ms on average, 15 of 300 slower than a frame"
+                + "too late +0, stepped down +1, interpolation 12.0 ms on average, "
+                + "15 of 300 slower than a frame"
         ))
     stats.frameGenerationProblem = "frames are 1920x1088, not 1920x1080 or 1280x720"
     #expect(window.report(stats, controller: "pad", at: 7).message

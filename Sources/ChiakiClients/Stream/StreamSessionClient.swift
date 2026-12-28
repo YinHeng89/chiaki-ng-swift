@@ -67,6 +67,11 @@ public struct StreamSessionClient: Sendable {
     /// draws them into the picture, which it does only while it draws frames and they fit.
     public var applyStatisticsPlacement: @Sendable @MainActor (StreamStatisticsPlacement) -> Bool
 
+    /// Tells the current player whether the app's banners or the stream chrome show over the picture, on the main
+    /// actor; by default nothing.
+    public var applyPictureCovered: @Sendable @MainActor (Bool) -> Void = { _ in
+    }
+
     /// Loads the saved diagnostics overlay appearance from settings storage.
     ///
     /// - Throws: An error when the settings storage cannot be read or decoded.

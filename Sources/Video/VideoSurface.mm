@@ -244,6 +244,8 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   /// window's screen.
   id _screenParametersChanged;
   id _windowScreenChanged;
+  /// Observer of Low Power Mode, which changes how fast the screen goes on iPhone and iPad.
+  id _powerStateChanged;
   /// Set on the main thread whenever the view is laid out, which a change to or from full screen
   /// does.
   std::atomic<bool> _windowed;
@@ -571,10 +573,17 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
                                                            selector:@selector(tick:)];
       [self->_refreshRateHint addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     }
-    // At least the stream's rate, and as fast as the screen goes, so a frame drawn on arrival
-    // waits as little as it can for a refresh. The system holds it to what the screen can do.
+    // As fast as the screen goes, so a frame drawn on arrival waits as little as it can for a
+    // refresh. Allowed any slower rate, the system mostly chose 60 Hz on a 120 Hz iPhone for a
+    // 30 fps stream, so the request is exact; the system can still hold it slower, as in Low Power
+    // Mode.
+    const NSInteger screenFastest = self.window.screen.maximumFramesPerSecond;
+    // The screen's own fastest, or at least the stream's rate before the screen is known; never
+    // more than the screen goes
+    const float fastest =
+        screenFastest > 0 ? static_cast<float>(screenFastest) : std::max(rate, 120.0f);
     self->_refreshRateHint.preferredFrameRateRange =
-        CAFrameRateRangeMake(rate, std::max(rate, 120.0f), std::max(rate, 120.0f));
+        CAFrameRateRangeMake(fastest, fastest, fastest);
   });
 #endif
 }
@@ -1785,6 +1794,68 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   }
 }
 
+- (NSArray<NSString *> *)windowsAbove {
+  NSMutableArray<NSString *> *names = [NSMutableArray array];
+#if TARGET_OS_OSX
+  NSWindow *window = self.window;
+  if (!window || !window.visible) {
+    return names;
+  }
+  // Window bounds come with the origin at the top left of the main screen
+  const CGFloat top = NSScreen.screens.firstObject.frame.size.height;
+  const NSRect frame = window.frame;
+  const CGRect stream =
+      CGRectMake(frame.origin.x, top - NSMaxY(frame), frame.size.width, frame.size.height);
+  CFArrayRef list = CGWindowListCopyWindowInfo(
+      kCGWindowListOptionOnScreenAboveWindow | kCGWindowListExcludeDesktopElements,
+      (CGWindowID)window.windowNumber);
+  for (NSDictionary *info in (__bridge NSArray *)list) {
+    CGRect bounds = CGRectZero;
+    NSDictionary *described = info[(__bridge NSString *)kCGWindowBounds];
+    if (!described ||
+        !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)described, &bounds)) {
+      continue;
+    }
+    const double alpha = [info[(__bridge NSString *)kCGWindowAlpha] doubleValue];
+    if (alpha <= 0 || !CGRectIntersectsRect(bounds, stream)) {
+      continue;
+    }
+    NSString *owner = info[(__bridge NSString *)kCGWindowOwnerName] ?: @"an unnamed app";
+    const long layer = [info[(__bridge NSString *)kCGWindowLayer] longValue];
+    [names addObject:[NSString stringWithFormat:@"%@ (level %ld)", owner, layer]];
+  }
+  if (list) {
+    CFRelease(list);
+  }
+#else
+  UIWindow *window = self.window;
+  if (!window) {
+    return names;
+  }
+  // The scene's windows run from back to front within a level
+  BOOL passed = NO;
+  for (UIWindow *other in window.windowScene.windows) {
+    if (other == window) {
+      passed = YES;
+      continue;
+    }
+    const BOOL above = other.windowLevel > window.windowLevel ||
+                       (other.windowLevel == window.windowLevel && passed);
+    if (!above || other.hidden || other.alpha <= 0 ||
+        !CGRectIntersectsRect(other.frame, window.frame)) {
+      continue;
+    }
+    NSString *kind = NSStringFromClass(other.rootViewController.class ?: other.class);
+    [names addObject:[NSString stringWithFormat:@"%@ (level %.0f)", kind, other.windowLevel]];
+  }
+#endif
+  return names;
+}
+
+- (NSUInteger)generatedDrops {
+  return _generatedDrops.load(std::memory_order_relaxed);
+}
+
 - (CNSurfaceStatistics)statistics {
   CNSurfaceStatistics result{};
   result.submitted = _submitted.load(std::memory_order_relaxed);
@@ -1887,6 +1958,32 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   _presentTiming.note(stages);
 }
 
+#if !TARGET_OS_OSX
+/// Asks again for the refresh rate once the surface is on a screen, which says how fast it goes.
+- (void)didMoveToWindow {
+  [super didMoveToWindow];
+  if (!_powerStateChanged) {
+    __weak CNVideoSurface *weakSelf = self;
+    _powerStateChanged = [NSNotificationCenter.defaultCenter
+        addObserverForName:NSProcessInfoPowerStateDidChangeNotification
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *note) {
+                  [weakSelf updateRefreshRateHint];
+                  // The screen can still report its slower rate just after Low Power Mode turns
+                  // off, so it is read again each second for up to half a minute
+                  for (int64_t second = 1; second <= 30; second++) {
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, second * (int64_t)NSEC_PER_SEC),
+                                   dispatch_get_main_queue(), ^{
+                                     [weakSelf updateRefreshRateHint];
+                                   });
+                  }
+                }];
+  }
+  [self updateRefreshRateHint];
+}
+#endif
+
 - (void)close {
   CNDisplayLinkThread *displayLink = nil;
   {
@@ -1903,6 +2000,9 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
 - (void)dealloc {
   [_displayLink close];
 #if !TARGET_OS_OSX
+  if (_powerStateChanged) {
+    [NSNotificationCenter.defaultCenter removeObserver:_powerStateChanged];
+  }
   CADisplayLink *hint = _refreshRateHint;
   dispatch_async(dispatch_get_main_queue(), ^{
     [hint invalidate];

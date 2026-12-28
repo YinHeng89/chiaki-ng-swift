@@ -304,7 +304,7 @@ final class PlayerOneInput {
                 return
             }
             let report = window.report(
-                NativeStreamPlayer.statistics(of: environment.player),
+                NativeStreamPlayer.healthStatistics(of: environment.player),
                 controller: controller(),
                 at: now
             )

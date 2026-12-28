@@ -179,14 +179,17 @@ public struct KakusanGuestFeature {
             case leaveDismissed
             /// The reply's share button appeared.
             case shareShown
+            /// The on-screen gamepad or the stream menu began or stopped covering the picture.
+            case pictureCovered(Bool)
         }
     }
 
     private enum CancelID: Hashable {
-        case session, expiry, firstFrame, shareFile
+        case session, expiry, firstFrame, shareFile, pictureCovered
     }
 
     @Dependency(\.kakusan) private var kakusan
+    @Dependency(\.streamSession) private var streamSession
     @Dependency(\.platform) private var platform
     @Dependency(\.uuid) private var uuid
     @Dependency(\.date) private var date
@@ -342,6 +345,12 @@ extension KakusanGuestFeature {
         case .leaveDismissed:
             state.leavePrompt = .hidden
             return .none
+        case .pictureCovered(let covered):
+            let session = streamSession
+            return .run { _ in
+                await session.applyPictureCovered(covered)
+            }
+            .cancellable(id: CancelID.pictureCovered, cancelInFlight: true)
         case .shareShown:
             guard case .waitingForHost(_, let reply, _) = state.join.phase, state.shareFile == nil else {
                 return .none

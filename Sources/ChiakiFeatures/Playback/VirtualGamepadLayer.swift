@@ -76,6 +76,12 @@ import MenuFocus
                         : 1
                 )
                 .allowsHitTesting(!yields)
+                // Drawn over the picture, even resting, the gamepad makes the system composite it, and so does the
+                // touchpad while it draws a touch
+                .preference(
+                    key: PictureCoveredKey.self,
+                    value: !yields && (visible || touchpad?.pad.output.touch != nil)
+                )
                 .onChange(of: navigator?.inputGate.isBlocking ?? false, initial: true) { _, blocking in
                     gamepad?.send(.overlayBlockingChanged(blocking))
                 }

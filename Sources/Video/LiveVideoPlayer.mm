@@ -419,6 +419,10 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
   NSInteger _frameGenerationFallbackRate;
   // The step down last remembered or reported, so each further one is reported once
   NSInteger _reportedStepDown;
+  // Whether a menu or panel holds the stream's input over the picture, and whether banners or the
+  // stream chrome show over it
+  std::atomic<bool> _menuOverPicture;
+  std::atomic<bool> _overlaysOverPicture;
   // Whether a generated frame was shown since frameGenerationStarted was set
   std::shared_ptr<std::atomic<bool>> _generationShown;
   // When the decoded frame whose motion was last marked as first shown reached the player
@@ -859,6 +863,30 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
       stepDown >= 2 ? 0 : (stepDown == 1 ? _frameGenerationFallbackRate : _frameGenerationRate);
   return [self factorForRate:rate];
 }
+- (void)settleFrameGeneration {
+  [_frameInterpolation settle];
+}
+- (void)setMenuOverPicture:(BOOL)over {
+  _menuOverPicture.store(over, std::memory_order_relaxed);
+  [self applyCover];
+}
+- (BOOL)menuOverPicture {
+  return _menuOverPicture.load(std::memory_order_relaxed);
+}
+- (void)setOverlaysOverPicture:(BOOL)over {
+  _overlaysOverPicture.store(over, std::memory_order_relaxed);
+  [self applyCover];
+}
+- (BOOL)overlaysOverPicture {
+  return _overlaysOverPicture.load(std::memory_order_relaxed);
+}
+/// Tells frame generation whether anything of the app's own covers the picture, the statistics
+/// shown over it too.
+- (void)applyCover {
+  _frameInterpolation.menuOverPicture = _menuOverPicture.load(std::memory_order_relaxed) ||
+                                        _overlaysOverPicture.load(std::memory_order_relaxed) ||
+                                        _surface.statisticsOverPicture;
+}
 - (void)setFrameGenerationEnabled:(BOOL)enabled {
   _frameGenerationEnabled = enabled;
   [self applyFrameGeneration];
@@ -924,6 +952,7 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
 }
 - (void)setStatisticsOverPicture:(BOOL)over {
   _surface.statisticsOverPicture = over;
+  [self applyCover];
 }
 - (BOOL)statisticsOverPicture {
   return _surface.statisticsOverPicture;
@@ -1116,6 +1145,10 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
   _frameInterpolation = [CNFrameInterpolationClient new];
   __weak CNLiveVideoPlayer *weakSelf = self;
   // On the main thread, like every other change to how frames are shown, so the latest wins
+  CNVideoSurface *surface = _surface;
+  _frameInterpolation.screenDrops = ^NSUInteger {
+    return surface.generatedDrops;
+  };
   _frameInterpolation.decliningChanged = ^{
     dispatch_async(dispatch_get_main_queue(), ^{
       [weakSelf applyFrameGeneration];
@@ -1189,6 +1222,9 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
 }
 - (void (^)(void))firstFramePresentedHandler {
   return _surface.firstFramePresentedHandler;
+}
+- (NSArray<NSString *> *)windowsAboveStream {
+  return [_surface windowsAbove];
 }
 - (CNSurfaceStatistics)surfaceStatistics {
   CNSurfaceStatistics statistics = [_surface statistics];
@@ -2040,6 +2076,8 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
 /// checked for a 30 fps game from the start.
 - (void)resetForNewStream {
   [self restoreStepDown];
+  // The decoder warms up as a stream starts, which says nothing of the device
+  [_frameInterpolation settle];
   // Under the lock frames hand their metadata on under, so none from the last stream lands after
   os_unfair_lock_lock(&_hdrLock);
   [_surface resetForNewStream];

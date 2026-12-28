@@ -47,6 +47,20 @@ private func stepDownTwice(_ stepDown: Int, for key: FrameGenerationMemory.Key, 
     #expect(memory(defaults).stepDown(for: thirtyTo120) == 2)
 }
 
+@Test func aStepDownInLowPowerModeIsRememberedOnlyForLowPowerMode() throws {
+    let defaults = try #require(UserDefaults(suiteName: "FrameGenerationMemoryTests-\(UUID())"))
+    var lowPower = FrameGenerationMemory.Key(
+        sourceFPS: 30, rate: 60, height: 1080, outputHeight: 1080, upscaler: nil
+    )
+    lowPower.lowPower = true
+    stepDownTwice(2, for: lowPower, in: defaults)
+    #expect(memory(defaults).stepDown(for: lowPower) == 2)
+    var fullSpeed = lowPower
+    fullSpeed.lowPower = false
+    #expect(memory(defaults).stepDown(for: fullSpeed) == 0)
+    #expect(memory(defaults).stepDown(for: thirtyTo120) == 0)
+}
+
 @Test func aStepDownIsRememberedOnlyForItsOwnRatesAndDevice() throws {
     let defaults = try #require(UserDefaults(suiteName: "FrameGenerationMemoryTests-\(UUID())"))
     stepDownTwice(1, for: sixtyTo240, in: defaults)

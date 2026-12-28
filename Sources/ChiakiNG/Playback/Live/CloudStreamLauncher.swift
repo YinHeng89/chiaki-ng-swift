@@ -289,7 +289,10 @@ final class CloudStreamLauncher {
                     guard let player else {
                         return
                     }
-                    let line = health.sample(player.statistics, decoded: Int(player.native.decodedFrames))
+                    let line = health.sample(
+                        NativeStreamPlayer.healthStatistics(of: player.native),
+                        decoded: Int(player.native.decodedFrames)
+                    )
                     @Dependency(\.logger) var logger
                     await logger.log(.diagnostic(.cloud, line.level, line.message))
                 }

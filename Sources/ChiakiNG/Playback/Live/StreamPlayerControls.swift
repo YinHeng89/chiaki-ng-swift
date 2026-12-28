@@ -150,6 +150,15 @@ final class StreamPlayerControls {
         placeMarker(moved)
     }
 
+    /// Tells the player, a host's or a guest's, and any player started after it, what of the app's own covers
+    /// the picture.
+    ///
+    /// - Parameter covered: Whether banners, the on-screen gamepad or the stream chrome show over the picture.
+    func coverPicture(_ covered: Bool) {
+        NativeStreamPlayer.pictureCovered = covered
+        player?.native.overlaysOverPicture = covered
+    }
+
     /// Tells PS5 cloud whether the stream menu covers the stream.
     ///
     /// - Parameter covers: Whether the menu is open.
@@ -386,6 +395,9 @@ extension StreamSessionClient {
             (leases.current?.player as? NativeStreamPlayer)?.applyVideoAnalysis(mode)
         }
         client.applyStatisticsPlacement = Self.applyStatistics
+        client.applyPictureCovered = { covered in
+            controls.coverPicture(covered)
+        }
         client.loadDiagnosticsAppearance = {
             @Dependency(\.accountService) var accountService
             return try await accountService.storage().settings.value(SettingKeys.streamDiagnostics)
