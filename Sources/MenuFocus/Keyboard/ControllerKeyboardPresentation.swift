@@ -6,7 +6,8 @@ import SwiftUI
 ///
 /// While the field has focus, confirm opens the keyboard as a sheet; it also opens when
 /// `presentationRequest` increases. The keyboard owns controller input while shown. When it closes, focus
-/// returns to the field, or `onDismiss` decides where it goes. Apply it with
+/// returns to the field, or `onDismiss` decides where it goes. On iOS a tap on the field opens the touch keyboard,
+/// unless the view is a control with its own tap that only opens the keyboard by request. Apply it with
 /// `controllerKeyboard(title:text:isFocused:)`.
 public struct ControllerKeyboardPresentation: ViewModifier {
     @MainActor
@@ -25,6 +26,7 @@ public struct ControllerKeyboardPresentation: ViewModifier {
     private let allowsNewline: Bool
     private let presentationRequest: Int
     private let presentationWindow: PlatformWindow?
+    private let typesOnTap: Bool
     private let onDismiss: ((Bool) -> Void)?
     @Environment(\.menuNavigator) private var navigator
     @Environment(\.touchKeyboard) private var touchKeyboard
@@ -43,6 +45,8 @@ public struct ControllerKeyboardPresentation: ViewModifier {
     ///   - allowsNewline: Whether the keyboard offers Return.
     ///   - presentationRequest: Opens the keyboard each time it increases.
     ///   - presentationWindow: The window to present over for a request, the key window when `nil`.
+    ///   - typesOnTap: Whether a tap opens the touch keyboard on iOS, as for a field; `false` for a control
+    ///     whose own tap does something else and which opens the keyboard only by request.
     ///   - onDismiss: Decides where focus goes when the keyboard closes; receives whether Done was chosen.
     public init(
         title: LocalizedStringResource,
@@ -53,6 +57,7 @@ public struct ControllerKeyboardPresentation: ViewModifier {
         allowsNewline: Bool,
         presentationRequest: Int,
         presentationWindow: PlatformWindow?,
+        typesOnTap: Bool = true,
         onDismiss: ((Bool) -> Void)?
     ) {
         self.title = title
@@ -63,6 +68,7 @@ public struct ControllerKeyboardPresentation: ViewModifier {
         self.allowsNewline = allowsNewline
         self.presentationRequest = presentationRequest
         self.presentationWindow = presentationWindow
+        self.typesOnTap = typesOnTap
         self.onDismiss = onDismiss
     }
 
@@ -75,7 +81,7 @@ public struct ControllerKeyboardPresentation: ViewModifier {
         return content
         #if os(iOS)
             .overlay {
-                if let touchKeyboard, navigator?.inputMode.mode != .controller {
+                if typesOnTap, let touchKeyboard, navigator?.inputMode.mode != .controller {
                     Color.clear
                         .contentShape(.rect)
                         .onTapGesture {
@@ -111,6 +117,7 @@ public struct ControllerKeyboardPresentation: ViewModifier {
                 )
                 .presentationSizing(.fitted)
                 .environment(\.settingsMenuFocus, false)
+                .environment(\.insideMenuFocusStop, false)
             }
             .onDisappear {
                 navigator?.inputGate.release(presentationID)
@@ -186,6 +193,8 @@ extension View {
     ///   - allowsNewline: Whether the keyboard offers Return.
     ///   - presentationRequest: Opens the keyboard each time it increases.
     ///   - presentationWindow: The window to present over for a request, the key window when `nil`.
+    ///   - typesOnTap: Whether a tap opens the touch keyboard on iOS, as for a field; `false` for a control
+    ///     whose own tap does something else and which opens the keyboard only by request.
     ///   - onDismiss: Decides where focus goes when the keyboard closes; receives whether Done was chosen.
     /// - Returns: The field with ``ControllerKeyboardPresentation`` applied.
     public func controllerKeyboard(
@@ -197,6 +206,7 @@ extension View {
         allowsNewline: Bool = false,
         presentationRequest: Int = 0,
         presentationWindow: PlatformWindow? = nil,
+        typesOnTap: Bool = true,
         onDismiss: ((Bool) -> Void)? = nil
     ) -> some View {
         modifier(ControllerKeyboardPresentation(
@@ -208,6 +218,7 @@ extension View {
             allowsNewline: allowsNewline,
             presentationRequest: presentationRequest,
             presentationWindow: presentationWindow,
+            typesOnTap: typesOnTap,
             onDismiss: onDismiss
         ))
     }

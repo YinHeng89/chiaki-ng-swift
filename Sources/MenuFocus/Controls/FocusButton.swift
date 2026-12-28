@@ -236,6 +236,12 @@ public enum GrowthLimit {
     /// The most points a control may grow along its longer side.
     public static let maximumGrowth: CGFloat = 14
 
+    /// How far past its frame a control's focus highlight may draw, grown as far as it can grow, so a container
+    /// that clips at a control's edge can leave room for it.
+    public static var highlightReach: CGFloat {
+        maximumGrowth / 2 + FocusGlow.outset + FocusGlow.ringWidth / 2
+    }
+
     /// The scale of a control held down by a finger.
     public static let pressedScale: CGFloat = 0.955
 
@@ -308,11 +314,13 @@ private struct ButtonFocusTint: ViewModifier {
 ///
 /// Arrow presses go to ``SwiftUICore/EnvironmentValues/menuMove`` when a view set one, otherwise to the next or
 /// previous control in key view order. Under ``SwiftUICore/EnvironmentValues/settingsMenuFocus`` the button
-/// also tracks its own focus so the highlight shows without a bound focus value.
+/// also tracks its own focus so the highlight shows without a bound focus value, unless it sits inside a focus
+/// stop that a view bound itself, which then owns its focus, highlight and key presses.
 public struct MenuButtonFocus: ViewModifier {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.menuMove) private var menuMove
     @Environment(\.settingsMenuFocus) private var settingsMenuFocus
+    @Environment(\.insideMenuFocusStop) private var insideMenuFocusStop
     @Environment(\.menuNavigator) private var navigator
     @MenuFocusState private var focused: Bool
     private let activate: () -> Void
@@ -350,7 +358,7 @@ public struct MenuButtonFocus: ViewModifier {
                 }
                 return .handled
             }
-        if settingsMenuFocus {
+        if settingsMenuFocus, !insideMenuFocusStop {
             button
                 .menuFocusBinding($focused)
                 .environment(\.menuItemFocused, focused)

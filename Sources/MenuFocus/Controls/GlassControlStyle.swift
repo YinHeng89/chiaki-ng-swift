@@ -5,8 +5,9 @@ import SwiftUI
 ///
 /// A glass button's outline follows its bezel, which depends on its control size, so these styles also
 /// set ``FocusHighlightShape/control``. On touch a bezel below the large control size grows to it, so every
-/// glass button is at least a finger tall. Apply them with ``SwiftUICore/View/glassControlStyle(_:)`` and
-/// ``SwiftUICore/View/glassProminentControlStyle()``.
+/// glass button is at least a finger tall, unless the control keeps the size its layout gave it. Apply them with
+/// ``SwiftUICore/View/glassControlStyle(_:keepingSize:)`` and
+/// ``SwiftUICore/View/glassProminentControlStyle(keepingSize:)``.
 public struct GlassControlStyle: ViewModifier {
     /// Which glass button style to use.
     public enum Kind: Sendable {
@@ -17,13 +18,17 @@ public struct GlassControlStyle: ViewModifier {
     }
 
     private let kind: Kind
+    private let keepsSize: Bool
     @Environment(\.screenLayout) private var layout
 
     /// Creates the modifier.
     ///
-    /// - Parameter kind: Which glass style to use.
-    public init(kind: Kind) {
+    /// - Parameters:
+    ///   - kind: Which glass style to use.
+    ///   - keepsSize: Whether the control keeps its control size on touch rather than growing to large.
+    public init(kind: Kind, keepsSize: Bool = false) {
         self.kind = kind
+        self.keepsSize = keepsSize
     }
 
     /// Applies the button style and the matching outline shape.
@@ -46,7 +51,7 @@ public struct GlassControlStyle: ViewModifier {
     }
 
     private func raiseForTouch(_ size: inout ControlSize) {
-        guard layout.touch else {
+        guard layout.touch, !keepsSize else {
             return
         }
         switch size {
@@ -63,16 +68,20 @@ public struct GlassControlStyle: ViewModifier {
 extension View {
     /// Styles buttons with clear glass and the matching focus outline.
     ///
-    /// - Parameter glass: The glass to use, `AppGlass/control` unless a control needs another.
+    /// - Parameters:
+    ///   - glass: The glass to use, `AppGlass/control` unless a control needs another.
+    ///   - keepingSize: Whether the buttons keep their control size on touch, for layouts sized around it.
     /// - Returns: The view with ``GlassControlStyle`` applied.
-    public func glassControlStyle(_ glass: Glass = AppGlass.control) -> some View {
-        modifier(GlassControlStyle(kind: .standard(glass)))
+    public func glassControlStyle(_ glass: Glass = AppGlass.control, keepingSize: Bool = false) -> some View {
+        modifier(GlassControlStyle(kind: .standard(glass), keepsSize: keepingSize))
     }
 
     /// Styles buttons with prominent glass and the matching focus outline.
     ///
+    /// - Parameter keepingSize: Whether the buttons keep their control size on touch, for layouts sized
+    ///   around it.
     /// - Returns: The view with ``GlassControlStyle`` applied.
-    public func glassProminentControlStyle() -> some View {
-        modifier(GlassControlStyle(kind: .prominent))
+    public func glassProminentControlStyle(keepingSize: Bool = false) -> some View {
+        modifier(GlassControlStyle(kind: .prominent, keepsSize: keepingSize))
     }
 }

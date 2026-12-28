@@ -14,6 +14,7 @@ public struct MenuHandlers: ViewModifier {
         var activate: MenuHandlerStack.WindowHandler?
         var modalActivate: MenuHandlerStack.WindowHandler?
         var back: MenuHandlerStack.WindowHandler?
+        var enter: MenuHandlerStack.WindowHandler?
         var ids = [MenuHandlerID]()
         weak var stack: MenuHandlerStack?
 
@@ -42,6 +43,11 @@ public struct MenuHandlers: ViewModifier {
                     self?.back?(window) ?? false
                 })
             }
+            if enter != nil {
+                ids.append(stack.registerFocusEntry { [weak self] window in
+                    self?.enter?(window) ?? false
+                })
+            }
         }
 
         func unregister() {
@@ -57,6 +63,7 @@ public struct MenuHandlers: ViewModifier {
     private let activate: MenuHandlerStack.WindowHandler?
     private let modalActivate: MenuHandlerStack.WindowHandler?
     private let back: MenuHandlerStack.WindowHandler?
+    private let enter: MenuHandlerStack.WindowHandler?
     @Environment(\.menuNavigator) private var navigator
     @State private var registration = Registration()
 
@@ -68,18 +75,21 @@ public struct MenuHandlers: ViewModifier {
     ///   - activate: Answers confirm on ordinary content.
     ///   - modalActivate: Answers confirm while the view is a modal that owns input.
     ///   - back: Answers back.
+    ///   - enter: Places focus where the screen begins when the focused control left it.
     public init(
         enabled: Bool,
         move: MenuHandlerStack.FocusMoveHandler?,
         activate: MenuHandlerStack.WindowHandler?,
         modalActivate: MenuHandlerStack.WindowHandler?,
-        back: MenuHandlerStack.WindowHandler?
+        back: MenuHandlerStack.WindowHandler?,
+        enter: MenuHandlerStack.WindowHandler? = nil
     ) {
         self.enabled = enabled
         self.move = move
         self.activate = activate
         self.modalActivate = modalActivate
         self.back = back
+        self.enter = enter
     }
 
     /// Keeps the registration's closures current and registers or removes them with the view's lifetime.
@@ -91,6 +101,7 @@ public struct MenuHandlers: ViewModifier {
         registration.activate = activate
         registration.modalActivate = modalActivate
         registration.back = back
+        registration.enter = enter
         return content
             .onAppear {
                 update(enabled: enabled)
@@ -124,20 +135,23 @@ extension View {
     ///   - activate: Answers confirm on ordinary content.
     ///   - modalActivate: Answers confirm while the view is a modal that owns input.
     ///   - back: Answers back.
+    ///   - enter: Places focus where the screen begins when the focused control left it.
     /// - Returns: The view with ``MenuHandlers`` applied.
     public func menuHandlers(
         enabled: Bool = true,
         move: MenuHandlerStack.FocusMoveHandler? = nil,
         activate: MenuHandlerStack.WindowHandler? = nil,
         modalActivate: MenuHandlerStack.WindowHandler? = nil,
-        back: MenuHandlerStack.WindowHandler? = nil
+        back: MenuHandlerStack.WindowHandler? = nil,
+        enter: MenuHandlerStack.WindowHandler? = nil
     ) -> some View {
         modifier(MenuHandlers(
             enabled: enabled,
             move: move,
             activate: activate,
             modalActivate: modalActivate,
-            back: back
+            back: back,
+            enter: enter
         ))
     }
 }

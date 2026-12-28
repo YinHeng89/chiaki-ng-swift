@@ -10,6 +10,8 @@ import Testing
 
     @Test(arguments: [
         CGSize(width: 540, height: 290),
+        CGSize(width: 750, height: 200),
+        CGSize(width: 750, height: 238),
         CGSize(width: 600, height: 300),
         CGSize(width: 660, height: 310),
         CGSize(width: 720, height: 330),
@@ -24,7 +26,8 @@ import Testing
             points: points,
             metrics: .compact
         )
-        guard size.width >= ControlsBoardPlacement.Metrics.compact.sideBySideWidth else {
+        guard size.width >= ControlsBoardPlacement.Metrics.compact.sideBySideWidth,
+              placement.chipHeight >= ControlsBoardPlacement.Metrics.compact.smallestChipHeight else {
             #expect(placement.isStacked)
             return
         }
@@ -51,5 +54,40 @@ import Testing
         )
         let leading = placement.chips.filter(\.leading).count
         #expect(abs(leading - (placement.chips.count - leading)) <= 1)
+    }
+
+    @Test func textTallerThanAChipStacksTheBoard() {
+        let metrics = ControlsBoardPlacement.Metrics.compact
+        let placement = ControlsBoardPlacement(
+            width: 1180,
+            filling: 760,
+            aspectRatio: ControllerArtwork.dualSense.aspectRatio,
+            points: points,
+            metrics: metrics.shrinking(to: metrics.chipHeight + 2)
+        )
+        #expect(placement.isStacked)
+    }
+
+    @Test func aShortBoardShrinksItsChipsRatherThanOverlappingThem() {
+        let placement = ControlsBoardPlacement(
+            width: 750,
+            filling: 238,
+            aspectRatio: ControllerArtwork.dualSense.aspectRatio,
+            points: points,
+            metrics: .compact
+        )
+        #expect(!placement.isStacked)
+        #expect(placement.chipHeight < ControlsBoardPlacement.Metrics.compact.chipHeight)
+    }
+
+    @Test func aBoardTooShortForTheSmallestChipsStacks() {
+        let placement = ControlsBoardPlacement(
+            width: 750,
+            filling: 150,
+            aspectRatio: ControllerArtwork.dualSense.aspectRatio,
+            points: points,
+            metrics: .compact
+        )
+        #expect(placement.isStacked)
     }
 }

@@ -89,8 +89,8 @@ public struct AccountSignInPanel: View {
                     .font(.system(size: 16, weight: .semibold))
                     .frame(width: 36, height: 36)
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
+            .glassControlStyle(keepingSize: true)
+            .focusBorderShape(.circle)
             .accessibilityLabel(.accountsPanelCancel)
             VStack(alignment: .leading, spacing: 1) {
                 Text(.accountsPanelTitle).font(.headline)
@@ -109,7 +109,7 @@ public struct AccountSignInPanel: View {
                         .font(.callout.monospaced().weight(.semibold))
                         .lineLimit(1)
                 }
-                .buttonStyle(.glass)
+                .glassControlStyle(keepingSize: true)
                 .accessibilityHint(.accountsPanelCertificateHint)
                 .popover(isPresented: $certificateShown) {
                     ScrollView {

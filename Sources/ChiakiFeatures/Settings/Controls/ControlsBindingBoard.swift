@@ -58,6 +58,18 @@ struct ControlsBindingBoard: View {
 
     @State private var size = CGSize.zero
 
+    /// The narrowest a chip column in the list under the drawing may be, which grows with the text size so a
+    /// chip's label keeps its room and large text gets fewer, wider columns.
+    @ScaledMetric(relativeTo: .callout) private var listColumn: CGFloat = 220
+
+    /// The narrowest a chip column on the More tab may be, growing with the text size like ``listColumn``.
+    @ScaledMetric(relativeTo: .caption) private var othersColumn: CGFloat = 190
+
+    /// The least a compact chip shrinks to, which grows with the text size so a chip always holds its label.
+    @ScaledMetric(relativeTo: .caption) private var smallestCompactChip = ControlsBoardPlacement.Metrics
+        .compact
+        .smallestChipHeight
+
     /// Draws the board.
     var body: some View {
         Group {
@@ -85,14 +97,14 @@ struct ControlsBindingBoard: View {
             filling: size.height,
             aspectRatio: artwork.aspectRatio,
             points: placedPoints,
-            metrics: .compact
+            metrics: .compact.shrinking(to: smallestCompactChip)
         )
         Group {
             if placement.isStacked {
-                ScrollView {
+                // Never draws over the header above it, while the chips' grown highlights show in full
+                OutlineRoomScrollView(room: GrowthLimit.highlightReach) {
                     whole
                 }
-                .scrollIndicators(.hidden)
             } else {
                 board(placement)
             }
@@ -106,7 +118,7 @@ struct ControlsBindingBoard: View {
     }
 
     private func others(_ list: [PlayStationControl]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 8)], spacing: 8) {
+        ChipGrid(minimum: othersColumn, spacing: 8) {
             ForEach(list, id: \.self) { control in
                 chip(control, leading: false)
             }
@@ -118,7 +130,7 @@ struct ControlsBindingBoard: View {
             drawing(placement)
             lines(placement)
             ForEach(placement.chips, id: \.control) { chip in
-                self.chip(chip.control, leading: chip.leading)
+                self.chip(chip.control, leading: chip.leading, height: chip.frame.height)
                     .frame(width: chip.frame.width)
                     .position(x: chip.frame.midX, y: chip.frame.midY)
             }
@@ -131,33 +143,38 @@ struct ControlsBindingBoard: View {
             aspectRatio: artwork.aspectRatio,
             points: placedPoints
         )
+        // Stacked, no chip points at the drawing, so it is left out and every chip gets the room
         return VStack(alignment: .leading, spacing: 18) {
-            board(placement)
-                .frame(maxWidth: .infinity, minHeight: placement.height, maxHeight: placement.height,
-                       alignment: .topLeading)
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.width
-                } action: { newWidth in
-                    if part == .whole {
-                        size.width = newWidth
+            if placement.isStacked {
+                chipList(controls)
+            } else {
+                board(placement)
+                    .frame(maxWidth: .infinity, minHeight: placement.height, maxHeight: placement.height,
+                           alignment: .topLeading)
+                if !rowControls.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(.settingsControlsNotOnPicture)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        chipList(rowControls)
                     }
                 }
-            let row = placement.isStacked
-                ? controls
-                : rowControls
-            if !row.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(placement.isStacked
-                        ? .settingsControlsBoardControls
-                        : .settingsControlsNotOnPicture)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
-                        ForEach(row, id: \.self) { control in
-                            chip(control, leading: false)
-                        }
-                    }
-                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newWidth in
+            if part == .whole {
+                size.width = newWidth
+            }
+        }
+    }
+
+    private func chipList(_ list: [PlayStationControl]) -> some View {
+        ChipGrid(minimum: listColumn, spacing: 10) {
+            ForEach(list, id: \.self) { control in
+                chip(control, leading: false)
             }
         }
     }
@@ -219,11 +236,12 @@ struct ControlsBindingBoard: View {
         }
     }
 
-    private func chip(_ control: PlayStationControl, leading: Bool) -> some View {
+    private func chip(_ control: PlayStationControl, leading: Bool, height: CGFloat? = nil) -> some View {
         ControlsBindingChip(
             control: control,
             input: input(control),
             leading: leading,
+            height: height,
             compact: part != .whole,
             listening: listening == control,
             changed: changed.contains(control)
@@ -333,6 +351,9 @@ private struct ControlsBindingChip: View {
     /// Whether the chip sits left of the drawing, which mirrors its contents.
     var leading = false
 
+    /// The height of the chip's slot on its board, which the chip never exceeds.
+    var height: CGFloat?
+
     /// Whether the chip is drawn smaller, for a board with little height.
     var compact = false
 
@@ -359,7 +380,12 @@ private struct ControlsBindingChip: View {
                 .padding(.horizontal, compact
                     ? 8
                     : 10)
-                    .frame(height: metrics.chipHeight)
+                // In a list a chip grows with its text; placed beside the drawing it takes the height its slot
+                // gives it, never more than its usual height
+                .frame(minHeight: height == nil
+                    ? metrics.chipHeight
+                    : nil)
+                    .frame(height: height.map { min(metrics.chipHeight, $0) })
                     .background(.background.opacity(0.7), in: .rect(cornerRadius: corner))
                     .overlay {
                         RoundedRectangle(cornerRadius: corner).strokeBorder(
@@ -403,6 +429,11 @@ private struct ControlsBindingChip: View {
             : .regular
     }
 
+    /// Whether the board shrank the chip below its usual height, which leaves its labels less padding.
+    private var tight: Bool {
+        (height ?? metrics.chipHeight) < metrics.chipHeight
+    }
+
     private var corner: CGFloat {
         compact
             ? 9
@@ -421,8 +452,10 @@ private struct ControlsBindingChip: View {
                     Text(label)
                         .font(.caption.monospaced().weight(.semibold))
                         .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(.quaternary, in: .rect(cornerRadius: 5))
+                        .padding(.vertical, tight
+                            ? 1
+                            : 3)
+                            .background(.quaternary, in: .rect(cornerRadius: 5))
                 case .button(let glyph):
                     ControllerGlyphLabel(glyph: glyph, showsName: glyph.symbol == nil)
                         .font(compact
@@ -489,6 +522,9 @@ struct ControlsBoardPlacement: Equatable {
         /// A chip's height.
         let chipHeight: CGFloat
 
+        /// The least a chip shrinks to so a column fits a board of fixed height, below which the board stacks.
+        let smallestChipHeight: CGFloat
+
         /// The space between chips in a column.
         let chipSpacing: CGFloat
 
@@ -512,13 +548,44 @@ struct ControlsBoardPlacement: Equatable {
 
         /// The board of a settings pane with room to grow downwards.
         static let regular = Self(
-            chipHeight: 38, chipSpacing: 8, sideBySideWidth: 760, artShare: 0.44, artLimit: 540,
+            chipHeight: 38, smallestChipHeight: 38, chipSpacing: 8, sideBySideWidth: 760, artShare: 0.44,
+            artLimit: 540,
             chipLimit: 230, reach: 36, balancesMiddle: false
         )
 
+        /// These metrics with another least chip height.
+        ///
+        /// A least height above ``chipHeight``, as large text gives, is kept: no chip is that tall, so the board
+        /// stacks rather than cutting its labels.
+        ///
+        /// - Parameter height: The least a chip shrinks to.
+        /// - Returns: The metrics with that least height.
+        func shrinking(to height: CGFloat) -> Self {
+            Self(
+                chipHeight: chipHeight, smallestChipHeight: height, chipSpacing: chipSpacing,
+                sideBySideWidth: sideBySideWidth, artShare: artShare, artLimit: artLimit,
+                chipLimit: chipLimit,
+                reach: reach, balancesMiddle: balancesMiddle
+            )
+        }
+
+        /// The height of chips in a column that fits a board of fixed height.
+        ///
+        /// - Parameters:
+        ///   - count: The number of chips in the tallest column.
+        ///   - height: The board's fixed height, or `nil` when it grows to fit its columns.
+        /// - Returns: ``chipHeight``, or less when that column would not fit otherwise.
+        func chipHeight(fitting count: Int, in height: CGFloat?) -> CGFloat {
+            guard let height, count > 0 else {
+                return chipHeight
+            }
+            return min(chipHeight, (height + chipSpacing) / CGFloat(count) - chipSpacing)
+        }
+
         /// The board filling a screen with little height, such as a phone held sideways.
         static let compact = Self(
-            chipHeight: 26, chipSpacing: 4, sideBySideWidth: 560, artShare: 0.42, artLimit: 460,
+            chipHeight: 26, smallestChipHeight: 20, chipSpacing: 4, sideBySideWidth: 560, artShare: 0.42,
+            artLimit: 460,
             chipLimit: 170, reach: 26, balancesMiddle: true
         )
     }
@@ -537,6 +604,9 @@ struct ControlsBoardPlacement: Equatable {
 
     /// The chips beside the drawing; empty when ``isStacked``.
     let chips: [Chip]
+
+    /// The chips' height: the metrics' own, or less so the tallest column fits a board of fixed height.
+    let chipHeight: CGFloat
 
     /// The board's height.
     let height: CGFloat
@@ -559,7 +629,11 @@ struct ControlsBoardPlacement: Equatable {
         points: [(PlayStationControl, CGPoint)],
         metrics: Metrics = .regular
     ) {
-        guard width >= metrics.sideBySideWidth else {
+        let sides = Self.sides(of: points, balancingMiddle: metrics.balancesMiddle)
+        let tallest = max(sides[true]?.count ?? 0, sides[false]?.count ?? 0)
+        let chipHeight = metrics.chipHeight(fitting: tallest, in: fill)
+        self.chipHeight = chipHeight
+        guard width >= metrics.sideBySideWidth, chipHeight >= metrics.smallestChipHeight else {
             let artWidth = min(width, 460)
             let artHeight = artWidth / aspectRatio
             artFrame = CGRect(x: (width - artWidth) / 2, y: 0, width: artWidth, height: artHeight)
@@ -575,9 +649,7 @@ struct ControlsBoardPlacement: Equatable {
         }
         let artHeight = artWidth / aspectRatio
         let chipWidth = min(metrics.chipLimit, (width - artWidth) / 2 - metrics.reach - 8)
-        let sides = Self.sides(of: points, balancingMiddle: metrics.balancesMiddle)
-        let tallest = max(sides[true]?.count ?? 0, sides[false]?.count ?? 0)
-        let columnHeight = CGFloat(tallest) * (metrics.chipHeight + metrics.chipSpacing) - metrics.chipSpacing
+        let columnHeight = CGFloat(tallest) * (chipHeight + metrics.chipSpacing) - metrics.chipSpacing
         height = fill ?? max(artHeight + 32, columnHeight + 16)
         let art = CGRect(x: (width - artWidth) / 2, y: (height - artHeight) / 2, width: artWidth,
                          height: artHeight)
@@ -594,11 +666,11 @@ struct ControlsBoardPlacement: Equatable {
                 continue
             }
             let step = column.count > 1
-                ? (height - metrics.chipHeight) / CGFloat(column.count - 1)
+                ? (height - chipHeight) / CGFloat(column.count - 1)
                 : 0
             let top = column.count > 1
                 ? 0
-                : (height - metrics.chipHeight) / 2
+                : (height - chipHeight) / 2
             let x = leading
                 ? art.minX - metrics.reach - chipWidth
                 : art.maxX + metrics.reach
@@ -607,7 +679,7 @@ struct ControlsBoardPlacement: Equatable {
                     x: x,
                     y: top + CGFloat(index) * step,
                     width: chipWidth,
-                    height: metrics.chipHeight
+                    height: chipHeight
                 )
                 let anchor = CGPoint(
                     x: art.minX + entry.1.x * art.width,

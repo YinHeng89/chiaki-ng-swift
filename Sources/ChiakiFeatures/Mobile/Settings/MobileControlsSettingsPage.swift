@@ -443,12 +443,10 @@ private struct MobileControlsForm: View {
                     case .buttons:
                         board(.picture)
                     case .others:
-                        ScrollView {
+                        // Never draws over the header above it, while the chips' grown highlights show in full
+                        OutlineRoomScrollView(room: GrowthLimit.highlightReach) {
                             board(.others)
                         }
-                        .scrollIndicators(.hidden)
-                        // Kept inside its bounds, so it never draws over the mapping header above it
-                        .scrollClipDisabled(false)
                     }
                 }
             }
@@ -486,8 +484,8 @@ private struct MobileControlsForm: View {
                     .font(.body.weight(.semibold))
                     .frame(width: 22, height: 22)
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
+            .glassControlStyle(keepingSize: true)
+            .focusBorderShape(.circle)
             .accessibilityLabel(Text(.commonBack))
             VStack(alignment: .leading, spacing: 1) {
                 Text(.mobileControlsButtonMapping)
@@ -498,11 +496,16 @@ private struct MobileControlsForm: View {
             }
             .lineLimit(1)
             Spacer(minLength: 8)
-            if let capture = store.capture {
-                captureControls(capture)
-            } else {
-                mappingControls
+            // The controls take the room they need first, so the preset's name shows whole and only the title
+            // shortens when the header is short of room
+            HStack(spacing: 12) {
+                if let capture = store.capture {
+                    captureControls(capture)
+                } else {
+                    mappingControls
+                }
             }
+            .layoutPriority(1)
         }
     }
 
@@ -524,7 +527,7 @@ private struct MobileControlsForm: View {
             FocusButton(.mobileControlsUndo) {
                 store.send(.undoChange(change.id))
             }
-            .buttonStyle(.glass)
+            .glassControlStyle(keepingSize: true)
             .accessibilityHint(Text(Self.sentence(for: change)))
         }
         presetMenu
@@ -535,20 +538,25 @@ private struct MobileControlsForm: View {
         Button {
             presentPresetMenu(byTouch: true)
         } label: {
-            Label(store.editingPreset.title, systemImage: "chevron.up.chevron.down")
-                .labelStyle(MobileControlsTrailingIconLabel())
-                .lineLimit(1)
-                .frame(maxWidth: 160)
+            // As wide as the name, up to a limit past which it shortens
+            CappedWidth(cap: 280) {
+                Label(store.editingPreset.title, systemImage: "chevron.up.chevron.down")
+                    .labelStyle(MobileControlsTrailingIconLabel())
+                    .lineLimit(1)
+            }
         }
-        .buttonStyle(.glass)
         .nativeMenuAnchor(presetMenuAnchor)
         .interactiveGrowth()
         .modifier(MenuButtonFocus(activate: { presentPresetMenu(byTouch: false) }))
+        // Outside the growth and focus, so the highlight they draw takes the glass button's shape
+        .glassControlStyle(keepingSize: true)
         .controllerKeyboard(
             title: .mobileControlsPresetName,
             text: presetName,
             isFocused: false,
-            presentationRequest: presetRenameRequest
+            presentationRequest: presetRenameRequest,
+            // A tap opens the presets, whose Rename opens the keyboard
+            typesOnTap: false
         )
     }
 
@@ -608,11 +616,11 @@ private struct MobileControlsForm: View {
             FocusButton(.commonClear) {
                 store.send(.clearBinding(capture.target, source: capture.source, owner: store.editing))
             }
-            .buttonStyle(.glass)
+            .glassControlStyle(keepingSize: true)
             FocusButton(.commonCancel) {
                 store.send(.cancelCapture)
             }
-            .buttonStyle(.glassProminent)
+            .glassProminentControlStyle(keepingSize: true)
             .tint(Palette.accent)
             .foregroundStyle(.black)
         }
@@ -641,8 +649,8 @@ private struct MobileControlsForm: View {
                     .frame(maxWidth: .infinity, minHeight: 56)
                     .contentShape(.rect(cornerRadius: 16))
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .glassControlStyle(keepingSize: true)
+                .focusBorderShape(.roundedRectangle(16))
                 .accessibilityLabel(Text(glyph.name))
             }
         }
@@ -683,6 +691,22 @@ enum MobileControlsMappingTab: Hashable {
 
     /// The controls without a place on the drawing.
     case others
+}
+
+/// Offers its content no more than a width, so content that fits its own size, such as a line of text, stays
+/// that size and only shortens past the cap, where a frame with a maximum width would stretch it to the cap.
+private struct CappedWidth: Layout {
+    /// The most width offered.
+    let cap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let offered = ProposedViewSize(width: min(proposal.width ?? cap, cap), height: proposal.height)
+        return subviews.first?.sizeThatFits(offered) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
 }
 
 /// A label with its icon after its title, for a menu showing its current choice.

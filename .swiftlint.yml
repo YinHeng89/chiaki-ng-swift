@@ -54,6 +54,12 @@ custom_rules:
     regex: '^import (SwiftUI|AppKit|UIKit|PlatformUI)\b'
     message: Reducer files must not import SwiftUI, AppKit, UIKit or PlatformUI. Put presentation in a view file.
     severity: error
+  glass_buttons_keep_their_highlight:
+    name: Glass buttons use the app's glass style
+    excluded: "Sources/MenuFocus/Controls/GlassControlStyle\\.swift"
+    regex: '\.buttonStyle\(\.glass'
+    message: Use glassControlStyle() or glassProminentControlStyle(), which give the controller highlight the button's shape.
+    severity: error
   exhaustive_progress_switches:
     name: Progress switches stay exhaustive
     included: "Sources/(ChiakiModels/Progress|ChiakiCoreBridge/Stream)/.*\\.swift"

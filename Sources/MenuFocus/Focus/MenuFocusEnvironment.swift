@@ -43,6 +43,10 @@ extension EnvironmentValues {
     /// rows do, so the highlight shows even without a bound focus value.
     @Entry public var settingsMenuFocus = false
 
+    /// Whether the view sits inside a touch navigator focus stop, which already owns its focus and highlight,
+    /// so a ``FocusButton`` within it registers no stop of its own.
+    @Entry var insideMenuFocusStop = false
+
     /// Whether the enclosing control has controller focus, which draws the focus highlight.
     @Entry public var menuItemFocused = false
 }

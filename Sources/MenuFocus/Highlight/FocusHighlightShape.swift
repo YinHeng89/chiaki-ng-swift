@@ -38,8 +38,9 @@ public enum FocusHighlightShape: Equatable, Sendable {
         }
     }
 
-    /// The concrete shape of a ``control`` outline at a control size: 5-point corners for small, 6 for
-    /// regular, a capsule for large. Other shapes pass through.
+    /// The concrete shape of a ``control`` outline at a control size. On the Mac a glass bezel has 5-point
+    /// corners when small, 6 when regular and is a capsule when large; on iOS and visionOS it is a capsule at
+    /// every size. Other shapes pass through.
     ///
     /// - Parameter size: The control size.
     /// - Returns: The concrete shape.
@@ -47,14 +48,18 @@ public enum FocusHighlightShape: Equatable, Sendable {
         guard self == .control else {
             return self
         }
-        switch size {
-        case .mini, .small:
-            return .roundedRectangle(5)
-        case .regular:
-            return .roundedRectangle(6)
-        default:
+        #if os(macOS)
+            switch size {
+            case .mini, .small:
+                return .roundedRectangle(5)
+            case .regular:
+                return .roundedRectangle(6)
+            default:
+                return .capsule
+            }
+        #else
             return .capsule
-        }
+        #endif
     }
 
     /// The button border shape that matches the outline.

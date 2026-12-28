@@ -217,7 +217,11 @@ struct StreamDiagnosticsOverlay: View {
                     drawnFrame = .null
                 }
             if !drawnByPlayer {
-                let image = notedImage.flatMap { height(of: $0) <= room.height ? $0 : nil } ?? drawnImage
+                let image = notedImage.flatMap { noted in
+                    height(of: noted) <= room.height
+                        ? noted
+                        : nil
+                } ?? drawnImage
                 Image(decorative: image, scale: displayScale)
             }
         }

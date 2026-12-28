@@ -14,8 +14,9 @@ import SwiftUI
 /// activates the focused row, and Back steps out of a slider adjustment, then the button mapping, then the page,
 /// and finally closes Settings.
 struct MobileSettingsPanel: View {
-    /// How far past the panel's sides a focused row's outline may draw.
-    static let outlineRoom: CGFloat = 6
+    /// How far past the panel's sides a focused control's outline may draw: as far as the widest control's
+    /// grown highlight reaches, such as the preset button at the edge of the button mapping.
+    static let outlineRoom = GrowthLimit.highlightReach
 
     /// The settings.
     @Bindable var settings: StoreOf<SettingsFeature>
@@ -86,6 +87,9 @@ struct MobileSettingsPanel: View {
             },
             back: { window in
                 back(in: window)
+            },
+            enter: { window in
+                enter(in: window)
             }
         )
         .onAppear {
@@ -407,6 +411,24 @@ struct MobileSettingsPanel: View {
         }
     }
 
+    /// Places focus where the panel begins, for the first press when nothing has focus and when the focused
+    /// control left, as when a press opens the button mapping in its place: the chosen category beside a
+    /// split page, as the system Settings app's sidebar does, otherwise the first control below the header.
+    ///
+    /// - Parameter window: The window to focus in.
+    /// - Returns: Whether the panel placed focus, which it does only in its own window.
+    private func enter(in window: PlatformWindow) -> Bool {
+        guard window === owner, let navigator else {
+            return false
+        }
+        if split, let page {
+            restoreCategoryFocus(page)
+        } else {
+            navigator.focusEntry(belowGlobalY: headerBottom, in: window)
+        }
+        return true
+    }
+
     private func move(_ direction: MenuMoveDirection, in window: PlatformWindow) -> Bool {
         guard window === owner, let navigator, !navigator.isEditingText(in: window) else {
             return false
@@ -430,13 +452,7 @@ struct MobileSettingsPanel: View {
             return true
         }
         guard navigator.hasControlFocus(in: window) else {
-            if split, let page {
-                // The first press focuses the chosen category, as the system Settings app's sidebar does
-                restoreCategoryFocus(page)
-            } else {
-                navigator.focusEntry(belowGlobalY: headerBottom, in: window)
-            }
-            return true
+            return enter(in: window)
         }
         #if os(iOS)
             if split {

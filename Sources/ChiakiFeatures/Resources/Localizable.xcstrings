@@ -32331,23 +32331,6 @@
         }
       }
     },
-    "settings.controls.boardControls" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Controls"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "操控"
-          }
-        }
-      }
-    },
     "settings.controls.buttonBack" : {
       "extractionState" : "manual",
       "localizations" : {

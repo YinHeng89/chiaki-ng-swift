@@ -29,6 +29,7 @@ public final class MenuHandlerStack {
     private var modalActivations = [Entry<WindowHandler>]()
     private var backs = [Entry<WindowHandler>]()
     private var textActivations = [Entry<WindowHandler>]()
+    private var focusEntries = [Entry<WindowHandler>]()
 
     /// Creates an empty stack.
     public init() {
@@ -81,6 +82,18 @@ public final class MenuHandlerStack {
         return id
     }
 
+    /// Registers a handler that places focus where a screen begins, for when the focused control left the
+    /// screen, as when a press opens another page in its place.
+    ///
+    /// - Parameter handler: Returns `true` when it placed focus.
+    /// - Returns: The receipt to pass to ``unregister(_:)``.
+    @discardableResult
+    public func registerFocusEntry(_ handler: @escaping WindowHandler) -> MenuHandlerID {
+        let id = MenuHandlerID(kind: .focusEntry)
+        focusEntries.append(Entry(id: id, handler: handler))
+        return id
+    }
+
     /// Registers a handler for confirm on a focused text field.
     ///
     /// The on-screen keyboard registers one per text field so that confirm opens it for the field that has
@@ -110,6 +123,8 @@ public final class MenuHandlerStack {
             backs.removeAll { $0.id == id }
         case .textActivation:
             textActivations.removeAll { $0.id == id }
+        case .focusEntry:
+            focusEntries.removeAll { $0.id == id }
         }
     }
 
@@ -155,6 +170,16 @@ public final class MenuHandlerStack {
         }
     }
 
+    /// Asks the focus entry handlers, newest first, to place focus in a window that lost it.
+    ///
+    /// - Parameter window: The window whose focused control left.
+    /// - Returns: Whether a handler placed focus.
+    public func enterFocus(in window: PlatformWindow) -> Bool {
+        focusEntries.reversed().contains { entry in
+            entry.handler(window)
+        }
+    }
+
     /// Asks the text activation handlers, newest first.
     ///
     /// - Parameter window: The window whose text field received confirm.
@@ -177,6 +202,7 @@ public final class MenuHandlerStack {
         modalActivations.removeAll()
         backs.removeAll()
         textActivations.removeAll()
+        focusEntries.removeAll()
     }
 }
 
@@ -194,6 +220,8 @@ public struct MenuHandlerID: Hashable, Sendable {
         case back
         /// Confirm on a focused text field, which may open the on-screen keyboard.
         case textActivation
+        /// Focus lost because the focused control left the screen.
+        case focusEntry
     }
 
     /// The registration's unique value.

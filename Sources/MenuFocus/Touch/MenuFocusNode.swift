@@ -274,6 +274,7 @@
             stop.window = window
             return content
                 .environment(\.menuItemFocused, isFocused)
+                .environment(\.insideMenuFocusStop, true)
                 .focused($editing)
                 .onPreferenceChange(MenuFocusLeafKey.self) { leaves in
                     MainActor.assumeIsolated {

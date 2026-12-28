@@ -11,7 +11,10 @@ struct FocusGlow: ViewModifier {
     static let focusedTint = 0.15
 
     /// How far the glow extends past the control's edge.
-    static let outset: CGFloat = 1
+    nonisolated static let outset: CGFloat = 1
+
+    /// The width of the ring drawn around a focused control.
+    nonisolated static let ringWidth: CGFloat = 2
 
     /// The outline's shape.
     let shape: FocusHighlightShape
@@ -35,7 +38,7 @@ struct FocusGlow: ViewModifier {
             }
             .overlay {
                 shape.outset(by: Self.outset)
-                    .stroke(Palette.accent.opacity(ringOpacity), lineWidth: 2)
+                    .stroke(Palette.accent.opacity(ringOpacity), lineWidth: Self.ringWidth)
                     .padding(-Self.outset)
                     .allowsHitTesting(false)
             }

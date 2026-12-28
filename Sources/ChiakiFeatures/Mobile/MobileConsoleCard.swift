@@ -229,7 +229,7 @@ struct MobileConsoleCard: View {
                 FocusButton(action: start) {
                     label
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentControlStyle(keepingSize: true)
                 .tint(Palette.accent)
                 .foregroundStyle(.black)
                 .controlSize(large
@@ -240,7 +240,7 @@ struct MobileConsoleCard: View {
                 FocusButton(action: start) {
                     label
                 }
-                .buttonStyle(.glass)
+                .glassControlStyle(keepingSize: true)
                 .controlSize(large
                     ? .large
                     : .regular)

@@ -59,6 +59,36 @@
             self.policy = policy
             self.inputMode = inputMode
             self.diagnostics = diagnostics
+            focusStops.focusedStopLeft = { [weak self] window in
+                self?.refocus(afterStopLeft: window)
+            }
+        }
+
+        /// Gives focus to another stop when the focused one leaves the screen, as when a press opens another
+        /// page in its place, so the highlight stays in sight while a controller is in use.
+        ///
+        /// It waits a turn first, for the stops that replace it to register, and leaves focus alone if
+        /// something else took it meanwhile, touch took over, or the window shows a stream. The screen's focus
+        /// entry handler places it, as the screen's first press would; without one it is restored as usual.
+        ///
+        /// - Parameter window: The window the stop was in.
+        private func refocus(afterStopLeft window: UIWindow?) {
+            // A stop that took focus before its window was known names none; controller presses go to the key
+            // window, so focus is restored there
+            guard let window = window ?? activeWindow, inputMode.mode == .controller else {
+                return
+            }
+            Task { @MainActor in
+                await Task.yield()
+                guard inputMode.mode == .controller, focusedStop(in: window) == nil,
+                      !policy.hostsStream(window) else {
+                    return
+                }
+                if !handlers.enterFocus(in: window) {
+                    _ = restoreFocus(in: window)
+                }
+                diagnostics.log("Focused control left the screen; focus placed again")
+            }
         }
 
         /// The key window of the active scene.
@@ -323,6 +353,7 @@
             ) { frame in
                 belowGlobalY.map { geometry.isBelow(frame, limit: $0) } ?? true
             }
+            traceMove(direction, to: target, in: window)
             return target.map(focus) ?? false
         }
 
@@ -386,6 +417,7 @@
                 .geometric(direction, in: window, reach: reach, horizontalWeight: 0.1) { frame in
                     region.contains(CGPoint(x: frame.midX, y: frame.midY))
                 }
+            traceMove(direction, to: target, in: window)
             return target.map(focus) ?? false
         }
 
@@ -412,7 +444,25 @@
                 horizontalWeight: 0.1,
                 accepts: accepts
             )
+            traceMove(direction, to: target, in: window)
             return target.map(focus) ?? false
+        }
+
+        /// Reports a directional move: where it started, how many stops the window had and where it went.
+        ///
+        /// - Parameters:
+        ///   - direction: The direction pressed.
+        ///   - target: The stop chosen, or `nil` when none lay that way.
+        ///   - window: The window it happened in.
+        private func traceMove(
+            _ direction: MenuMoveDirection,
+            to target: MenuFocusStop?,
+            in window: PlatformWindow
+        ) {
+            let origin = focusedStop(in: window).map { "\($0.frame.integral)" } ?? "nothing focused"
+            let stops = focusStops.stops(in: window).count
+            let outcome = target.map { "moved to \($0.frame.integral)" } ?? "no stop that way"
+            diagnostics.log("Move \(direction) from \(origin) among \(stops) stops: \(outcome)")
         }
 
         /// Focuses the first control-sized stop, in reading order, inside a region of the window, such as one
@@ -586,6 +636,9 @@
         /// Every registered stop, in registration order.
         private(set) var registered = [MenuFocusStop]()
 
+        /// Called with its window when the focused stop of a window is removed.
+        var focusedStopLeft: ((UIWindow?) -> Void)?
+
         /// The geometry moves are measured in.
         let geometry = FocusGeometry.touch
         private var focused = [ObjectIdentifier?: MenuFocusStop]()
@@ -604,8 +657,12 @@
         ///
         /// - Parameter stop: The stop.
         func unregister(_ stop: MenuFocusStop) {
+            let hadFocus = focused.values.contains { $0 === stop }
             registered.removeAll { $0 === stop }
             lost(stop)
+            if hadFocus {
+                focusedStopLeft?(stop.window)
+            }
         }
 
         /// Records that a stop took focus, unfocusing the previous stop in its window.

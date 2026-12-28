@@ -62,7 +62,7 @@ struct MobileConsolePage: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glassProminent)
+            .glassProminentControlStyle(keepingSize: true)
             .tint(Palette.accent)
             .foregroundStyle(.black)
             .controlSize(.large)
@@ -83,7 +83,7 @@ struct MobileConsolePage: View {
                     Label(.mobileConsoleEdit, systemImage: "pencil")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .glassControlStyle(keepingSize: true)
                 FocusButton(role: .destructive) {
                     if let id = console.id {
                         store.send(.requested(.deleteConsole(id)))
@@ -92,7 +92,7 @@ struct MobileConsolePage: View {
                     Label(.commonRemove, systemImage: "trash")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .glassControlStyle(keepingSize: true)
             }
             .controlSize(.regular)
             .disabled(console.id == nil || store.consolesBusy)

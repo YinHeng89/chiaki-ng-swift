@@ -288,6 +288,7 @@ private struct HostedControllerKeyboard: View {
             dismiss: dismiss
         )
         .environment(\.settingsMenuFocus, false)
+        .environment(\.insideMenuFocusStop, false)
         if let navigator {
             content.menuNavigator(navigator)
         } else {

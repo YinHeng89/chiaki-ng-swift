@@ -77,13 +77,13 @@ struct MobileEntryView: View {
                     } label: {
                         Text(.mobileEntryReloadAccounts)
                     }
-                    .buttonStyle(.glass)
+                    .glassControlStyle(keepingSize: true)
                     Button {
                         send(.resetSignIns)
                     } label: {
                         Text(.mobileEntryResetSignIns)
                     }
-                    .buttonStyle(.glass)
+                    .glassControlStyle(keepingSize: true)
                 }
             }
         }
@@ -264,7 +264,7 @@ struct MobileSignInView: View {
                     } label: {
                         Label(.mobileSignInNewCode, systemImage: "qrcode")
                     }
-                    .buttonStyle(.glassProminent)
+                    .glassProminentControlStyle(keepingSize: true)
                     .tint(Palette.accent)
                     .foregroundStyle(.black)
                 }
@@ -274,7 +274,7 @@ struct MobileSignInView: View {
                     } label: {
                         Label(.mobileSignInUseBrowser, systemImage: "safari")
                     }
-                    .buttonStyle(.glass)
+                    .glassControlStyle(keepingSize: true)
                 }
             }
         }
@@ -338,7 +338,7 @@ struct MobileSignInView: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glassProminent)
+            .glassProminentControlStyle(keepingSize: true)
             .tint(Palette.accent)
             .foregroundStyle(.black)
             .controlSize(.large)
@@ -349,7 +349,7 @@ struct MobileSignInView: View {
                 } label: {
                     Label(.mobileSignInUseQRCode, systemImage: "qrcode")
                 }
-                .buttonStyle(.glass)
+                .glassControlStyle(keepingSize: true)
             }
             Text(.mobileSignInPasskeyNote)
                 .font(.footnote)
@@ -432,7 +432,7 @@ struct MobileAccountIDView: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glassProminent)
+            .glassProminentControlStyle(keepingSize: true)
             .tint(Palette.accent)
             .foregroundStyle(.black)
             .controlSize(.large)

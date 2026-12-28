@@ -51,7 +51,7 @@ private struct MobileTextEntryEditor: View {
                     FocusButton(action: close) {
                         Text(.commonDone)
                     }
-                    .buttonStyle(.glassProminent)
+                    .glassProminentControlStyle(keepingSize: true)
                     .tint(Palette.accent)
                     .foregroundStyle(.black)
                 }
