@@ -203,6 +203,13 @@ public struct RenderStatistics: Equatable, Sendable {
     public var replacedFrames = 0
     /// Display refreshes with no new frame.
     public var idleTicks = 0
+    /// Display refreshes delivered while frames are paced, at the rate the system lets the screen refresh.
+    public var refreshTicks = 0
+    /// The time those refreshes spanned, in microseconds, leaving out time the display link was stopped.
+    public var refreshTickMicroseconds = 0
+    /// The refresh rate the display link asked for at each of those refreshes times its gap in microseconds,
+    /// summed.
+    public var requestedTickRates = 0
     /// Presentation deadlines missed.
     public var deadlineMisses = 0
     /// How long decoded frames took to reach the screen over the last run of 300 presented frames.

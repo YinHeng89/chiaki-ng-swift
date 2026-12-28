@@ -931,6 +931,9 @@ extension NativeStreamPlayer {
         statistics.generatedDrops = Int(surface.generatedDrops)
         statistics.replacedFrames = Int(surface.replacedFrames)
         statistics.idleTicks = Int(surface.idleTicks)
+        statistics.refreshTicks = Int(surface.refreshTicks)
+        statistics.refreshTickMicroseconds = Int(surface.refreshTickMicroseconds)
+        statistics.requestedTickRates = Int(surface.requestedTickRates)
         statistics.deadlineMisses = Int(surface.deadlineMisses)
         statistics.presentTiming.sequence = surface.presentTimingSequence
         statistics.presentTiming.meanMilliseconds = surface.presentMeanMilliseconds

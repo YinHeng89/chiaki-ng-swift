@@ -257,6 +257,35 @@ import Testing
         .contains("frames shown paced to refresh ticks at 60 fps"))
 }
 
+@Test func streamHealthSaysWhatTheScreenReallyRefreshedAt() {
+    var window = StreamHealthWindow()
+    var stats = RenderStatistics()
+    stats.presentation = .paced
+    stats.presentationFrameRate = 120
+    _ = window.report(stats, controller: "pad", at: 5)
+    // The system held the screen at 60 Hz, as under a banner, though frames were paced for 120; the ticks
+    // spanned 5 s of the window, whatever its length
+    stats.requestedTickRates = 120 * 5_000_000
+    stats.refreshTicks = 300
+    stats.refreshTickMicroseconds = 5_000_000
+    #expect(window.report(stats, controller: "pad", at: 30).message
+        .contains("frames shown paced to refresh ticks at 120 fps, ticks at 60 of 120 Hz asked for"))
+}
+
+@Test func aChangeOfRateWithinAWindowIsNoShortfall() {
+    var window = StreamHealthWindow()
+    var stats = RenderStatistics()
+    stats.presentation = .paced
+    stats.presentationFrameRate = 60
+    _ = window.report(stats, controller: "pad", at: 5)
+    // 5 s at 120 Hz and 5 s at 60 Hz, every tick on time
+    stats.refreshTicks = 600 + 300
+    stats.refreshTickMicroseconds = 10_000_000
+    stats.requestedTickRates = 120 * 5_000_000 + 60 * 5_000_000
+    #expect(window.report(stats, controller: "pad", at: 15).message
+        .contains("ticks at 90 of 90 Hz asked for"))
+}
+
 @Test func frameTimingLeavesOutTickTargetsWithoutTicks() {
     var timing = PresentTiming()
     timing.stages = [0, 0, 0.8, 1.6, 0.7, 0]

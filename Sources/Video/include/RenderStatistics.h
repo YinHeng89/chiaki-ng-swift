@@ -16,6 +16,12 @@ typedef struct {
   NSUInteger generatedDrops;
   NSUInteger replacedFrames;
   NSUInteger idleTicks;
+  /// Refresh ticks the display link delivered, apart from the first after it stopped.
+  NSUInteger refreshTicks;
+  /// The time those ticks spanned, in microseconds, leaving out gaps while the link was stopped.
+  NSUInteger refreshTickMicroseconds;
+  /// The rate asked for at each of those ticks times its gap in microseconds, summed.
+  NSUInteger requestedTickRates;
   NSUInteger deadlineMisses;
   NSInteger gpuError;
   BOOL spatialUpscaling;

@@ -280,6 +280,12 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   std::atomic<NSUInteger> _generatedDrops;
   std::atomic<NSUInteger> _replacedFrames;
   std::atomic<NSUInteger> _idleTicks;
+  std::atomic<NSUInteger> _refreshTicks;
+  std::atomic<NSUInteger> _refreshTickMicroseconds;
+  // The rate asked for at each counted tick times its gap in microseconds, summed
+  std::atomic<NSUInteger> _requestedTickRates;
+  // When the last tick was due on screen, or 0 once a new display link starts
+  std::atomic<CFTimeInterval> _lastTickTarget;
   std::atomic<NSUInteger> _deadlineMisses;
   NSInteger _gpuError;
   NSUInteger _spatialInputWidth;
@@ -596,6 +602,8 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
 }
 
 - (CNDisplayLinkThread *)startDisplayLink {
+  // The first tick of a new link measures nothing, however soon after the last one stopped
+  _lastTickTarget.store(0, std::memory_order_relaxed);
   const NSInteger rate = [self tickRate];
   CAMetalDisplayLink *link = [[CAMetalDisplayLink alloc] initWithMetalLayer:_metal];
   link.delegate = self;
@@ -1311,6 +1319,21 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
 }
 
 - (void)metalDisplayLink:(CAMetalDisplayLink *)link needsUpdate:(CAMetalDisplayLinkUpdate *)update {
+  // Ticks and the time between them count, so the health line can tell the rate the link really
+  // delivers against the one asked for: the system can hold the screen below it, and the link skips
+  // ticks while no drawable is free. A gap of a quarter second or more means the link was stopped
+  // or the app away, which says nothing of the rate
+  const CFTimeInterval tickTarget = update.targetPresentationTimestamp;
+  const CFTimeInterval last = _lastTickTarget.exchange(tickTarget, std::memory_order_relaxed);
+  const CFTimeInterval gap = tickTarget - last;
+  if (last > 0 && gap > 0 && gap < 0.25) {
+    const auto microseconds = static_cast<NSUInteger>(gap * 1e6);
+    _refreshTicks.fetch_add(1, std::memory_order_relaxed);
+    _refreshTickMicroseconds.fetch_add(microseconds, std::memory_order_relaxed);
+    // Weighted by how long each tick lasted, so a change of rate within a window averages by time
+    _requestedTickRates.fetch_add(static_cast<NSUInteger>([self tickRate]) * microseconds,
+                                  std::memory_order_relaxed);
+  }
   BOOL idle = NO;
   BOOL missed = NO;
   BOOL render = NO;
@@ -1865,6 +1888,9 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   result.generatedDrops = _generatedDrops.load(std::memory_order_relaxed);
   result.replacedFrames = _replacedFrames.load(std::memory_order_relaxed);
   result.idleTicks = _idleTicks.load(std::memory_order_relaxed);
+  result.refreshTicks = _refreshTicks.load(std::memory_order_relaxed);
+  result.refreshTickMicroseconds = _refreshTickMicroseconds.load(std::memory_order_relaxed);
+  result.requestedTickRates = _requestedTickRates.load(std::memory_order_relaxed);
   result.deadlineMisses = _deadlineMisses.load(std::memory_order_relaxed);
   {
     const std::lock_guard lock(_lock);

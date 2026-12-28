@@ -50,6 +50,9 @@ public struct StreamHealthWindow {
             \.completed,
             \.replacedFrames,
             \.idleTicks,
+            \.refreshTicks,
+            \.refreshTickMicroseconds,
+            \.requestedTickRates,
             \.deliverySlowVideo,
             \.deliverySlowAudio,
             \.deliveryGaps,
@@ -129,12 +132,37 @@ public struct StreamHealthWindow {
         )
     }
 
-    private func presentation(_ stats: RenderStatistics) -> String {
+    /// How frames reach the screen, with the rate refresh ticks really came at while they are paced.
+    ///
+    /// - Parameters:
+    ///   - stats: The statistics now.
+    ///   - refreshes: The refresh ticks delivered in the window.
+    private func presentation(_ stats: RenderStatistics, refreshes: Refreshes) -> String {
         if stats.presentation == .paced {
-            return "\(stats.presentation.logDescription) at \(stats.presentationFrameRate) fps" +
-                overPictureNote(stats)
+            return "\(stats.presentation.logDescription) at \(stats.presentationFrameRate) fps"
+                + measuredRefresh(refreshes) + overPictureNote(stats)
         }
         return stats.presentation.logDescription + overPictureNote(stats)
+    }
+
+    /// The rate refresh ticks really came at against the rate asked for: lower when the system holds the screen
+    /// below it, as under a banner or in Low Power Mode, or when slow drawing leaves no drawable free; nothing
+    /// when no tick was counted.
+    private func measuredRefresh(_ refreshes: Refreshes) -> String {
+        guard refreshes.ticks > 0, refreshes.seconds > 0 else {
+            return ""
+        }
+        let measured = Int((Double(refreshes.ticks) / refreshes.seconds).rounded())
+        let requested = Int((Double(refreshes.requestedRates) / (refreshes.seconds * 1_000_000)).rounded())
+        return ", ticks at \(measured) of \(requested) Hz asked for"
+    }
+
+    /// The refresh ticks delivered in a window: how many, the seconds they spanned and the rates asked for,
+    /// each times its tick's gap in microseconds, summed.
+    private struct Refreshes {
+        var ticks: Int
+        var seconds: TimeInterval
+        var requestedRates: Int
     }
 
     /// Says when the statistics show over the picture, which makes the system composite every frame, so the
@@ -259,6 +287,11 @@ public struct StreamHealthWindow {
         for key in Self.counters {
             previous[key] = stats[keyPath: key]
         }
+        let refreshes = Refreshes(
+            ticks: growth[\.refreshTicks] ?? 0,
+            seconds: Double(growth[\.refreshTickMicroseconds] ?? 0) / 1_000_000,
+            requestedRates: growth[\.requestedTickRates] ?? 0
+        )
         let active = stats.audioReceivedActiveChannels
         let activeChannelsNote = active > 0 && active < stats.audioReceivedChannels
             ? " (\(active) active)"
@@ -280,7 +313,7 @@ public struct StreamHealthWindow {
             + "replaced +\(growth[\.replacedFrames] ?? 0), rejected +\(growth[\.rejected] ?? 0), "
             + "no drawable +\(growth[\.noDrawable] ?? 0), deadline misses +\(growth[\.deadlineMisses] ?? 0), "
             + "idle refreshes +\(growth[\.idleTicks] ?? 0), decoder failures +\(growth[\.decoderFailures] ?? 0), "
-            + "GPU \(String(format: "%.1f", stats.gpuMilliseconds)) ms, frames shown \(presentation(stats)); "
+            + "GPU \(String(format: "%.1f", stats.gpuMilliseconds)) ms, frames shown \(presentation(stats, refreshes: refreshes)); "
             + "delivery slow video +\(growth[\.deliverySlowVideo] ?? 0), "
             + "slow audio +\(growth[\.deliverySlowAudio] ?? 0), gaps +\(growth[\.deliveryGaps] ?? 0), "
             + "longest video \(stats.deliveryLongestVideoMicroseconds / 1000) ms, "
