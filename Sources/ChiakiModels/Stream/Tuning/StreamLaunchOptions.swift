@@ -130,13 +130,16 @@ public enum StreamBitrates: Equatable, Sendable {
     /// The bandwidth PS5 cloud measures at launch.
     case measuredCloud
 
-    /// The bitrates that can be chosen by hand, in megabits per second.
-    public var range: ClosedRange<Int> {
+    /// The bitrates that can be chosen by hand at a frame rate, in megabits per second.
+    ///
+    /// - Parameter fps: The stream's frame rate.
+    /// - Returns: The range of bitrates.
+    public func range(at fps: Int) -> ClosedRange<Int> {
         switch self {
         case .console:
-            StreamProfile.bitrateRange
+            StreamProfile.bitrates(StreamProfile.bitrateRange, at: fps)
         case .cloud, .measuredCloud:
-            StreamProfile.cloudBitrateRange
+            StreamProfile.bitrates(StreamProfile.cloudBitrateRange, at: fps)
         }
     }
 }

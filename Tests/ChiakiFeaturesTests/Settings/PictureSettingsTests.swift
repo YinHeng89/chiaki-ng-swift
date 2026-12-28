@@ -307,14 +307,32 @@ private func delayedConsolePower(_ clock: TestClock<Duration>) -> SettingsClient
     #expect(throws: (any Error).self) {
         try tooHigh.validated()
     }
-    #expect(StreamBitrates.console.range == StreamProfile.bitrateRange)
-    #expect(StreamBitrates.cloud.range == StreamProfile.cloudBitrateRange)
-    #expect(StreamBitrates.measuredCloud.range == StreamProfile.cloudBitrateRange)
+    #expect(StreamBitrates.console.range(at: 60) == StreamProfile.bitrateRange)
+    #expect(StreamBitrates.cloud.range(at: 60) == StreamProfile.cloudBitrateRange)
+    #expect(StreamBitrates.measuredCloud.range(at: 60) == StreamProfile.cloudBitrateRange)
     let legacy = Data(#"{"psCloudHeight":1080,"psCloudBitrateMbps":150}"#.utf8)
     let decoded = try JSONDecoder().decode(CloudPictureSettings.self, from: legacy)
     #expect(decoded.psCloudBitrateMbps == 100)
     #expect(decoded.psCloudAutomaticBitrate)
     #expect(decoded.hdr)
+}
+
+@Test func thirtyFPSStreamsAskForAtMost100Mbps() throws {
+    #expect(StreamBitrates.console.range(at: 30) == 2...100)
+    #expect(StreamBitrates.cloud.range(at: 30) == StreamProfile.cloudBitrateRange)
+    // The chosen bitrate is kept, so going back to 60 finds it again; only the request is lowered
+    var profile = StreamProfile(height: 1080, fps: 60, bitrateMbps: 250, automaticBitrate: false)
+    #expect(profile.effectiveBitrateMbps == 250)
+    profile.fps = 30
+    #expect(profile.effectiveBitrateMbps == 100)
+    #expect(profile.bitrateMbps == 250)
+    profile.fps = 60
+    #expect(profile.effectiveBitrateMbps == 250)
+    let saved = Data(#"{"height":1080,"fps":30,"bitrateMbps":150,"automaticBitrate":false}"#.utf8)
+    #expect(try JSONDecoder().decode(StreamProfile.self, from: saved).effectiveBitrateMbps == 100)
+    var launch = StreamLaunchSettings(frameRate: 60, automaticBitrate: false, bitrateMbps: 250)
+    launch.frameRate = 30
+    #expect(launch.bitrateMbps == 250)
 }
 
 @Test func cloudHDRNeedsAnHDRDisplayAndMoreThan1080p() {

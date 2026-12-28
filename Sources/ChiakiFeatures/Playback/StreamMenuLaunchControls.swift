@@ -112,7 +112,8 @@ struct StreamMenuLaunchControls: View {
     }
 
     private var bitrateRange: ClosedRange<Int> {
-        options.bitrates?.range ?? StreamProfile.bitrateRange
+        options.bitrates?.range(at: configuration.launch.frameRate)
+            ?? StreamProfile.bitrates(StreamProfile.bitrateRange, at: configuration.launch.frameRate)
     }
 
     private func dropdown<Option: Hashable>(
@@ -199,7 +200,7 @@ struct StreamMenuLaunchControls: View {
     private var shownBitrate: Int {
         configuration.launch.automaticBitrate
             ? options.automaticBitrateMbps(height: configuration.launch.height)
-            : configuration.launch.bitrateMbps
+            : min(configuration.launch.bitrateMbps, bitrateRange.upperBound)
     }
 
     private var automaticDetail: LocalizedStringResource {

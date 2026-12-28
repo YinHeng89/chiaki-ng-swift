@@ -63,6 +63,11 @@ public struct PictureStreamGroup: View {
     /// Whether the frame rate is fixed at 60 and shown as text instead of a picker.
     public var fixedFrameRate: Bool
 
+    /// The bitrates the slider offers at the chosen frame rate.
+    private var bitrates: ClosedRange<Int> {
+        StreamProfile.bitrates(bitrateRange, at: fps)
+    }
+
     public var body: some View {
         SettingsCard(.settingsPictureStream) {
             SettingsRow(.settingsPictureResolution) {
@@ -105,7 +110,7 @@ public struct PictureStreamGroup: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Slider(value: bitrateValue,
-                           in: Double(bitrateRange.lowerBound)...Double(bitrateRange.upperBound),
+                           in: Double(bitrates.lowerBound)...Double(bitrates.upperBound),
                            step: 1)
                         .nativeFocusHighlight()
                         .focusHighlightShape(.capsule)
@@ -157,7 +162,7 @@ extension PictureStreamGroup {
     private var shownBitrate: Int {
         automaticBitrate
             ? automaticBitrateMbps
-            : bitrate
+            : min(bitrate, bitrates.upperBound)
     }
 }
 

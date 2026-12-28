@@ -15,6 +15,23 @@ public struct StreamProfile: Codable, Equatable, Sendable {
     /// The supported cloud bitrates in megabits per second.
     public static let cloudBitrateRange = 2...100
 
+    /// The highest bitrate a 30 fps stream asks for, in megabits per second. A console ends a 30 fps session with
+    /// more data per frame than this within seconds, while 60 fps carries the whole range.
+    public static let thirtyFPSBitrateLimit = 100
+
+    /// The bitrates a stream at a frame rate can ask for, in megabits per second.
+    ///
+    /// - Parameters:
+    ///   - range: The bitrates the stream's target supports.
+    ///   - fps: The stream's frame rate.
+    /// - Returns: The range, lowered to ``thirtyFPSBitrateLimit`` at 30 fps.
+    public static func bitrates(_ range: ClosedRange<Int>, at fps: Int) -> ClosedRange<Int> {
+        guard fps == 30 else {
+            return range
+        }
+        return range.lowerBound...max(range.lowerBound, min(range.upperBound, thirtyFPSBitrateLimit))
+    }
+
     /// The profile remote streams start with.
     public static let remoteDefault = StreamProfile(
         height: 720,
@@ -48,11 +65,12 @@ public struct StreamProfile: Codable, Equatable, Sendable {
     /// The resolution video is upscaled to.
     public var upscaledOutput: UpscaledOutput
 
-    /// The bitrate the stream requests.
+    /// The bitrate the stream requests: the manual one is kept as chosen, and lowered only here at 30 fps, so going
+    /// back to 60 finds it again.
     public var effectiveBitrateMbps: Int {
         automaticBitrate
             ? Self.automaticBitrateMbps(height: height)
-            : bitrateMbps
+            : min(bitrateMbps, Self.bitrates(Self.bitrateRange, at: fps).upperBound)
     }
 
     /// Creates a profile, raising retired heights to 720, capping the bitrate and fitting the upscale.

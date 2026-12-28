@@ -119,7 +119,9 @@ extension StreamMenuOverlay {
                 zoom: configuration.videoFit.zoom + Double(offset) * 0.05
             )
         case .streamBitrate:
-            let range = configuration.launchOptions.bitrates?.range ?? StreamProfile.bitrateRange
+            let fps = configuration.launch.frameRate
+            let range = configuration.launchOptions.bitrates?.range(at: fps)
+                ?? StreamProfile.bitrates(StreamProfile.bitrateRange, at: fps)
             configuration.launch.bitrateMbps = min(
                 range.upperBound,
                 max(range.lowerBound, configuration.launch.bitrateMbps + offset)

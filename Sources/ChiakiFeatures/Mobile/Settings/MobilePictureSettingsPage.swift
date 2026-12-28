@@ -434,7 +434,7 @@ private struct MobilePictureStreamGroup: View {
             } else {
                 MobileSliderRow(
                     title: .mobilePictureBitrate,
-                    valueText: .mobilePictureBitrateValue(mbps: bitrate),
+                    valueText: .mobilePictureBitrateValue(mbps: min(bitrate, Int(bitrateRange.upperBound))),
                     value: bitrateValue,
                     range: bitrateRange,
                     step: 1
@@ -452,8 +452,10 @@ private struct MobilePictureStreamGroup: View {
             : .mobilePictureBitrateManualFooter
     }
 
+    /// The bitrates the slider offers at the chosen frame rate.
     private var bitrateRange: ClosedRange<Double> {
-        Double(bitrates.lowerBound)...Double(bitrates.upperBound)
+        let range = StreamProfile.bitrates(bitrates, at: fps)
+        return Double(range.lowerBound)...Double(range.upperBound)
     }
 
     private var bitrateValue: Binding<Double> {
