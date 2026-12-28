@@ -76,6 +76,29 @@ public struct LogRedactor: Sendable {
                 ? nil
                 : "\"\(tag("console", groups[1]))\" MAC"
         }
+        // Account names have no shape of their own, so they are logged as `account "name"` by
+        // LogFormat.account; the older `"name" (id …)`, `online ID "name"` and account refresh summary shapes
+        // stay covered for log files written before
+        text = Self.taggedAccount.replace(in: text) { _, groups in
+            groups[1].hasPrefix("[user#")
+                ? nil
+                : "account \"\(tag("user", groups[1]))\""
+        }
+        text = Self.accountName.replace(in: text) { _, groups in
+            groups[1].hasPrefix("[user#")
+                ? nil
+                : "\"\(tag("user", groups[1]))\" (id "
+        }
+        text = Self.onlineID.replace(in: text) { _, groups in
+            groups[2].hasPrefix("[user#")
+                ? nil
+                : "online ID \(groups[1])\"\(tag("user", groups[2]))\""
+        }
+        text = Self.refreshedAccount.replace(in: text) { _, groups in
+            groups[1].hasPrefix("[user#")
+                ? nil
+                : "\"\(tag("user", groups[1]))\" "
+        }
         text = Self.decimalID.replace(in: text) { match, _ in tag("id", match) }
         text = Self.hexRun.replace(in: text) { match, _ in
             match.contains(where: \.isLetter)
@@ -104,6 +127,10 @@ public struct LogRedactor: Sendable {
             ipv4,
             ipv6,
             consoleName,
+            taggedAccount,
+            accountName,
+            onlineID,
+            refreshedAccount,
             decimalID,
             hexRun,
             blob
@@ -224,6 +251,13 @@ public struct LogRedactor: Sendable {
             #"(?<![0-9A-Za-z:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![0-9A-Za-z:]|\.[0-9A-Za-z])"#
         )
     private static let consoleName = Pattern(#""([^"]{1,64})" MAC\b"#)
+    private static let taggedAccount = Pattern(#"\baccount "((?:[^"\\]|\\.)+)""#)
+    private static let accountName = Pattern(#""([^"]{1,64})" \(id "#)
+    private static let onlineID = Pattern(#"online ID ((?:was )?)"([^"]{1,64})""#)
+    /// A name as the account refresh summary wrote it before 2.0.1, quoted ahead of what changed.
+    private static let refreshedAccount = Pattern(
+        #""([^"]{1,64})" (?=(?:added|removed|PS Plus|avatar updated|online ID was|needs sign-in|unavailable)\b)"#
+    )
     private static let decimalID = Pattern(#"(?<![0-9A-Za-z.#])\d{16,20}(?![0-9A-Za-z.])"#)
     private static let hexRun = Pattern(#"(?<![0-9A-Za-z#])(?:0x)?[0-9A-Fa-f]{12,}(?![0-9A-Za-z])"#)
     private static let blob =

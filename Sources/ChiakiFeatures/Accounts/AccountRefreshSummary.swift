@@ -38,13 +38,13 @@ public enum AccountRefreshSummary {
     public static func message(before: [AccountProfile], after result: AccountRefreshResult) -> String {
         var changes: [String] = []
         for account in result.accounts {
-            let name = "\"\(account.onlineID ?? account.name)\""
+            let name = LogFormat.account(account.onlineID ?? account.name)
             guard let old = before.first(where: { $0.id == account.id }) else {
                 changes.append("\(name) added")
                 continue
             }
             if old.onlineID != account.onlineID {
-                changes.append("\(name) online ID was \"\(old.onlineID ?? "unknown")\"")
+                changes.append("\(name) was " + (old.onlineID.map(LogFormat.account) ?? "unknown"))
             }
             if old.isPlus != account.isPlus {
                 changes.append("\(name) PS Plus \(flag(old.isPlus)) -> \(flag(account.isPlus))")
@@ -56,7 +56,7 @@ public enum AccountRefreshSummary {
             }
         }
         for account in before where !result.accounts.contains(where: { $0.id == account.id }) {
-            changes.append("\"\(account.onlineID ?? account.name)\" removed")
+            changes.append("\(LogFormat.account(account.onlineID ?? account.name)) removed")
         }
         let issues = result.issues.map { id, issue in
             let name = result.accounts.first { $0.id == id }.map {
@@ -65,7 +65,7 @@ public enum AccountRefreshSummary {
             let state = issue == .signInRequired
                 ? "needs sign-in"
                 : "unavailable"
-            return "\"\(name)\" \(state)"
+            return "\(LogFormat.account(name)) \(state)"
         }.sorted()
         return "Account refresh finished for \(result.accounts.count) "
             + (result.accounts.count == 1

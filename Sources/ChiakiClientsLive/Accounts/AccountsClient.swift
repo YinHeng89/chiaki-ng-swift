@@ -174,7 +174,7 @@ extension AccountsClient {
                 : ", no PS Plus"
         } ?? ""
         let account = LogFormat.hexPrefix(profile.accountID.data, bytes: 2)
-        return "\"\(name)\" (id \(LogFormat.idPrefix(profile.id)), PSN account \(account), "
+        return "\(LogFormat.account(name)) (id \(LogFormat.idPrefix(profile.id)), PSN account \(account), "
             + "\(profile.method.rawValue)\(plus))"
     }
 

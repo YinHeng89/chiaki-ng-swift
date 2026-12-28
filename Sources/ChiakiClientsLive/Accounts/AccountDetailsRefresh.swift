@@ -25,15 +25,15 @@ enum AccountDetailsRefresh {
         for profile in try repositories.accounts.list() where profile.method == .npsso {
             try Task.checkCancellation()
             let start = clock.now
-            let name = "\"\(profile.onlineID ?? profile.name)\" (id \(LogFormat.idPrefix(profile.id)))"
+            let name = LogFormat.account(profile.onlineID ?? profile.name) + " (id \(LogFormat.idPrefix(profile.id)))"
             do {
                 let user = try await UsersBridge().refresh(profile.accountID)
                 let avatar = try await saveDetails(of: user, for: profile, in: repositories.resources)
                 @Dependency(\.logger) var logger
                 await logger.log(.diagnostic(
                     .accounts, .info,
-                    "Refreshed \(name) in \(LogFormat.milliseconds(start.duration(to: clock.now))) ms: online ID "
-                        + "\"\(user.onlineID)\", PS Plus "
+                    "Refreshed \(name) in \(LogFormat.milliseconds(start.duration(to: clock.now))) ms: online as "
+                        + "\(LogFormat.account(user.onlineID)), PS Plus "
                         + (user.plusMember.map(LogFormat.yesNo) ?? "unknown") + ", avatar \(avatar)"
                 ))
             } catch is CancellationError {

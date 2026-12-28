@@ -53,8 +53,8 @@ public enum ErrorReport {
             "\(AppIdentity.name) error report",
             "Generated: \(generated.ISO8601Format())",
             "App: \(environment.appVersion) (build \(environment.build))",
-            "macOS: \(environment.system)",
-            "Mac: \(environment.model) \(environment.architecture)",
+            "System: \(environment.system)",
+            "Device: \(environment.model) \(environment.architecture)",
             "Log level: \(settings.level.rawValue)",
             "Identifiers redacted: \(LogFormat.yesNo(settings.redactIdentifiers))",
             "API capture: \(LogFormat.yesNo(settings.captureAPI))",
@@ -119,10 +119,25 @@ public struct ErrorReportEnvironment: Equatable, Sendable {
         .init(
             appVersion: appVersion,
             build: bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
-            system: ProcessInfo.processInfo.operatingSystemVersionString,
+            system: "\(systemName) \(ProcessInfo.processInfo.operatingSystemVersionString)",
             model: sysctlString("hw.model"),
             architecture: sysctlString("hw.machine")
         )
+    }
+
+    /// The operating system's name, which the version text leaves out.
+    private static var systemName: String {
+        #if os(macOS)
+            "macOS"
+        #elseif os(visionOS)
+            "visionOS"
+        #elseif os(tvOS)
+            "tvOS"
+        #else
+            ProcessInfo.processInfo.isiOSAppOnMac
+                ? "macOS (iOS app)"
+                : "iOS"
+        #endif
     }
 
     private static func sysctlString(_ name: String) -> String {

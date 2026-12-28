@@ -19,6 +19,18 @@ public enum LogFormat {
             : shown
     }
 
+    /// An account's name or online ID as every log line writes it, `account "name"`, with quotes and
+    /// backslashes in the name escaped, so ``LogRedactor`` finds the whole name whatever it contains.
+    ///
+    /// - Parameter name: The account's name or online ID.
+    /// - Returns: The name in its logged form.
+    public static func account(_ name: String) -> String {
+        let escaped = name
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "account \"\(escaped)\""
+    }
+
     /// The first eight characters of a UUID, enough to correlate lines.
     ///
     /// - Parameter id: The identifier.

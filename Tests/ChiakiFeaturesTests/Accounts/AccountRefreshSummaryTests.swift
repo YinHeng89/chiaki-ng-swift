@@ -15,8 +15,8 @@ import Testing
     let result = AccountRefreshResult(accounts: [plus, second], issues: [second.id: .signInRequired])
     #expect(
         AccountRefreshSummary.message(before: [first, second], after: result)
-            == "Account refresh finished for 2 accounts; changes: \"One\" PS Plus unknown -> yes; "
-            + "problems: \"Two\" needs sign-in"
+            == "Account refresh finished for 2 accounts; changes: account \"One\" PS Plus unknown -> yes; "
+            + "problems: account \"Two\" needs sign-in"
     )
     #expect(
         AccountRefreshSummary.message(before: [second], after: .init(accounts: [second]))

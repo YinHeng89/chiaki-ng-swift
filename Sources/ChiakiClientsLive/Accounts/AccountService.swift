@@ -452,7 +452,8 @@ private enum AccountSignIn {
             @Dependency(\.logger) var logger
             await logger.log(.diagnostic(
                 .accounts, .info,
-                "Sign-in for \"\(user.onlineID)\" (id \(LogFormat.idPrefix(profile))) succeeded; NPSSO expiry "
+                "Sign-in for \(LogFormat.account(user.onlineID)) (id \(LogFormat.idPrefix(profile))) succeeded; NPSSO "
+                    + "expiry "
                     + (expiresAt.map { $0.ISO8601Format() } ?? "unknown")
             ))
             return saved
@@ -511,7 +512,7 @@ private enum AccountSignIn {
             @Dependency(\.logger) var logger
             await logger.log(.diagnostic(
                 .accounts, .info,
-                "QR code sign-in for \"\(user.onlineID)\" (id \(LogFormat.idPrefix(profile))) succeeded"
+                "QR code sign-in for \(LogFormat.account(user.onlineID)) (id \(LogFormat.idPrefix(profile))) succeeded"
             ))
             return saved
         } catch {

@@ -155,7 +155,7 @@ struct RootPairingReducer: Reducer {
     private func pairingReported(_ delegate: PairingFeature.Action.Delegate,
                                  state: inout State) -> Effect<Action> {
         let account = state.selectedProfile.map {
-            "\"\($0.name)\" (id \(LogFormat.idPrefix($0.id)))"
+            LogFormat.account($0.name) + " (id \(LogFormat.idPrefix($0.id)))"
         } ?? "no account"
         switch delegate {
         case .attemptStarted(let target):

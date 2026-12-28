@@ -31,6 +31,47 @@ private let redactor = LogRedactor(salt: Data(repeating: 7, count: 16))
     #expect(redactor.redact(redacted) == redacted)
 }
 
+@Test func redactorTagsAccountNamesInEveryShapeTheyAreLoggedIn() {
+    let refresh = "Accounts: Refreshed \"player_one\" (id 7ac0f344…) in 556 ms: online ID \"player_one\", PS Plus yes"
+    let redacted = redactor.redact(refresh)
+    #expect(!redacted.contains("player_one"))
+    let tag = redactor.tag("user", "player_one")
+    #expect(redacted ==
+        "Accounts: Refreshed \"\(tag)\" (id 7ac0f344…) in 556 ms: online ID \"\(tag)\", PS Plus yes")
+    let signIn = redactor.redact("Sign-in for \"player_one\" (id 7ac0f344…) succeeded")
+    #expect(signIn == "Sign-in for \"\(tag)\" (id 7ac0f344…) succeeded")
+    #expect(redactor.redact(redacted) == redacted)
+}
+
+@Test func redactorTagsWholeAccountNamesWhateverTheyContain() {
+    let names = ["player_one", "Dad's \"main\" PS5", "back\\slash", String(repeating: "n", count: 90)]
+    for name in names {
+        let line = "Accounts: Refresh: \(LogFormat.account(name)) added; \(LogFormat.account(name)) was "
+            + "\(LogFormat.account("old_id")) (id 7ac0f344…)"
+        let redacted = redactor.redact(line)
+        #expect(!redacted.contains("main") && !redacted.contains("slash") && !redacted.contains("old_id"))
+        #expect(!redacted.contains(String(repeating: "n", count: 10)))
+        let logged = String(LogFormat.account(name).dropFirst("account \"".count).dropLast())
+        #expect(redacted.contains("account \"\(redactor.tag("user", logged))\""))
+        #expect(redactor.redact(redacted) == redacted)
+    }
+}
+
+@Test func redactorTagsNamesInAccountRefreshLinesFromBefore() {
+    let line = "Accounts: Account refresh finished for 2 accounts; changes: \"new_one\" added, "
+        + "\"player_two\" online ID was \"old_two\", \"player_two\" PS Plus unknown -> yes, "
+        + "\"player_two\" avatar updated, \"gone_three\" removed; "
+        + "problems: \"stuck_four\" needs sign-in, \"down_five\" unavailable"
+    let redacted = redactor.redact(line)
+    for name in ["new_one", "player_two", "old_two", "gone_three", "stuck_four", "down_five"] {
+        #expect(!redacted.contains(name))
+        #expect(redacted.contains(redactor.tag("user", name)))
+    }
+    #expect(redacted.contains("online ID was \"[user#"))
+    #expect(redacted.contains(" PS Plus unknown -> yes, "))
+    #expect(redactor.redact(redacted) == redacted)
+}
+
 @Test func redactorKeepsTimestampsLoopbackAndShortValues() {
     let line = "1970-01-01T00:00:00.000Z [INFO] [Example.swift:42 connect()] bound 127.0.0.1:9295 and 0.0.0.0, "
         + "stage=2 elapsed=1200 ms, id abcdef12…, seq 00:00:01"

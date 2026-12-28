@@ -261,7 +261,7 @@ import ChiakiModels
     await sink.record(.diagnostic(.app, .info, "app ready"), now: Date(timeIntervalSince1970: 0))
     await sink.record(.diagnostic(.app, .info, "app ready"), now: Date(timeIntervalSince1970: 0))
     let environment = ErrorReportEnvironment(
-        appVersion: "v2.0.0", build: "7", system: "Version 26.0 (Build 25A1)", model: "Mac16,6",
+        appVersion: "v2.0.0", build: "7", system: "macOS Version 26.0 (Build 25A1)", model: "Mac16,6",
         architecture: "arm64"
     )
     let report = await sink.errorReport(environment: environment, now: Date(timeIntervalSince1970: 86400))
@@ -269,8 +269,8 @@ import ChiakiModels
     chiaki-ng error report
     Generated: 1970-01-02T00:00:00Z
     App: v2.0.0 (build 7)
-    macOS: Version 26.0 (Build 25A1)
-    Mac: Mac16,6 arm64
+    System: macOS Version 26.0 (Build 25A1)
+    Device: Mac16,6 arm64
     Log level: info
     Identifiers redacted: yes
     API capture: no
