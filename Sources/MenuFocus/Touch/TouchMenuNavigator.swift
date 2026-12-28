@@ -68,7 +68,8 @@
         /// page in its place, so the highlight stays in sight while a controller is in use.
         ///
         /// It waits a turn first, for the stops that replace it to register, and leaves focus alone if
-        /// something else took it meanwhile, touch took over, or the window shows a stream. The screen's focus
+        /// something else took it meanwhile, or touch took over. In the stream's window only an open panel or
+        /// sheet places it, through its entry, while menus take the controller. Elsewhere the screen's focus
         /// entry handler places it, as the screen's first press would; without one it is restored as usual.
         ///
         /// - Parameter window: The window the stop was in.
@@ -80,14 +81,20 @@
             }
             Task { @MainActor in
                 await Task.yield()
+                // A window apart from the stream keeps its focus whatever the stream's route; the stream's
+                // window only while menus take the controller and a panel or sheet is open over it, not as
+                // the stream connects
                 guard inputMode.mode == .controller, focusedStop(in: window) == nil,
-                      !policy.hostsStream(window) else {
+                      (policy.acceptsMenuInput && inputGate.isBlocking) || !policy.hostsStream(window) else {
                     return
                 }
-                if !handlers.enterFocus(in: window) {
-                    _ = restoreFocus(in: window)
+                // Over a stream only an open panel places focus, through its entry, so a panel closing never
+                // leaves focus on the stream's own controls
+                let placed = handlers.enterFocus(in: window)
+                    || (!policy.hostsStream(window) && restoreFocus(in: window))
+                if placed {
+                    diagnostics.log("Focused control left the screen; focus placed again")
                 }
-                diagnostics.log("Focused control left the screen; focus placed again")
             }
         }
 
