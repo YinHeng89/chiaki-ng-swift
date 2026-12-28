@@ -56,6 +56,14 @@ private let axis = Int32(NX_INPUT_EVENT_AXIS)
     #expect(follow.choose(from: [pad(1), pad(2)], preferred: pad(1), menusOnly: true) == pad(1))
 }
 
+@Test func menusKeepTheControllerAStreamWasPlayedWith() {
+    var follow = MenuControllerFollow()
+    follow.keep(2)
+    #expect(follow.choose(from: [pad(1), pad(2)], preferred: pad(1), menusOnly: true) == pad(2))
+    #expect(follow.choose(from: [pad(1)], preferred: pad(1), menusOnly: true) == pad(1))
+    #expect(follow.state == .preferred)
+}
+
 @Test func anAdoptedControllerThatDisconnectsHandsMenusBack() {
     var follow = MenuControllerFollow()
     _ = follow.adopt(input(2, kind: button, value: 1), current: 1, menusOnly: true)

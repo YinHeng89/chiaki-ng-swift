@@ -111,6 +111,9 @@ import PlatformUI
     private var device: UInt32?
     private var navigationOverride: UInt32?
     private var menuFollow = MenuControllerFollow()
+    /// The connected controller that is the attached stream's player one, found as the menu controller is chosen,
+    /// which menus keep once the stream ends.
+    private var playerOneDevice: UInt32?
     private var lastCommand: RecentCommand?
     private var handedToStream = false
     private var navigationDevice: UInt32? {
@@ -331,6 +334,11 @@ import PlatformUI
         guard stream?.id == id else {
             return
         }
+        // Menus stay on player one's controller, rather than going back to the first one connected, so a stream
+        // started next, as when a setting restarts it, keeps it as player one
+        if let playerOne = playerOneDevice {
+            menuFollow.keep(playerOne)
+        }
         stream = nil
         navigationOverride = nil
         navigation.setRoute(.inactive)
@@ -425,6 +433,10 @@ extension SDLInputCoordinator {
             ? nil
             : available.first
         let preferred = available.first { key == nil || $0.preferenceKey == key } ?? fallback
+        // Player one's by its key, else the one the stream falls back to, as menus do
+        playerOneDevice = stream == nil
+            ? nil
+            : preferred?.id
         let chosen = menuFollow.choose(from: available, preferred: preferred, menusOnly: menusFollowUse)
         let family = chosen?.family ?? .playStation
         labelLayouts = Set((devices ?? []).filter { layout(for: $0) == .label }.map(\.id))

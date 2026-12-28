@@ -25,6 +25,14 @@ struct MenuControllerFollow: Equatable {
         state = .preferred
     }
 
+    /// Keeps menus on a controller, as on the one player one used once its stream ends, until another is picked
+    /// up or it disconnects.
+    ///
+    /// - Parameter id: The controller's input instance id.
+    mutating func keep(_ id: UInt32) {
+        state = .adopted(id)
+    }
+
     /// Adopts the controller that produced an event when menus are following use and the event is a
     /// deliberate press or stick movement.
     /// - Parameters:
