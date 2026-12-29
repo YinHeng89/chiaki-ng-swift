@@ -29,6 +29,22 @@ public enum ControllerGlyphs {
     /// The number of button codes the input layer reports, including touchpad and miscellaneous buttons.
     static let buttonCount = 26
 
+    /// The buttons a binding can use on a controller family, the triggers last.
+    ///
+    /// - Parameter family: The controller family.
+    /// - Returns: The button codes.
+    static func bindableButtons(family: ControllerFamily) -> [Int] {
+        let buttons = switch family {
+        case .playStation:
+            Array(0...15) + [20]
+        case .xbox, .nintendo:
+            Array(0...15)
+        case .generic:
+            Array(0..<buttonCount)
+        }
+        return buttons + TriggerButton.codes
+    }
+
     /// Returns the glyph for a logical button code on a controller family, after applying the button layout.
     ///
     /// D-pad buttons share glyphs across families; codes without a known glyph get a generic numbered name.
@@ -39,6 +55,14 @@ public enum ControllerGlyphs {
     static func button(_ logical: Int, family: ControllerFamily, layout: ButtonLayout = .position)
         -> ControllerGlyph {
         let code = layout.code(logical, family: family)
+        switch code {
+        case TriggerButton.left:
+            return leftTrigger(family: family)
+        case TriggerButton.right:
+            return rightTrigger(family: family)
+        default:
+            break
+        }
         if let glyph = common[code] {
             return glyph
         }

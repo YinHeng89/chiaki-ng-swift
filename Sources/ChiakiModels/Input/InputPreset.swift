@@ -54,6 +54,7 @@ public struct InputPreset: Codable, Equatable, Sendable, Identifiable {
             InputBinding(source: .macKey, code: key.0, label: key.1, target: target)
         }
         let buttons = [0, 1, 2, 3, 13, 14, 11, 12, 9, 10, 7, 8, 6, 4, 20, 5]
+            + TriggerButton.codes
         bindings += zip(PlayStationControl.allCases, buttons).map { target, code in
             InputBinding(source: .gamepadButton, code: code, label: "", target: target)
         }
@@ -102,6 +103,51 @@ public struct InputPreset: Codable, Equatable, Sendable, Identifiable {
         copy.bindings.append(InputBinding(source: .gamepadButton, code: Self.gyroHoldButton, label: "",
                                           target: .gyroHold))
         return copy
+    }
+}
+
+extension InputPreset {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, bindings, triggerBindings, triggerPositions
+    }
+
+    /// Decodes a preset, putting each trigger binding back where it was saved.
+    ///
+    /// - Parameter decoder: The decoder holding the stored preset.
+    /// - Throws: `DecodingError` when a value is missing or has the wrong type.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        bindings = try values.decode([InputBinding].self, forKey: .bindings)
+        let triggers = try values.decodeIfPresent([InputBinding].self, forKey: .triggerBindings) ?? []
+        let positions = try values.decodeIfPresent([Int].self, forKey: .triggerPositions) ?? []
+        for (offset, binding) in triggers.enumerated() {
+            let position = positions.indices.contains(offset)
+                ? positions[offset]
+                : bindings.count
+            bindings.insert(binding, at: min(max(position, 0), bindings.count))
+        }
+    }
+
+    /// Encodes a preset, keeping bindings of the triggers apart, with where each sat, so builds from before triggers
+    /// could be bound do not see them and still accept the preset.
+    ///
+    /// - Parameter encoder: The encoder to write to.
+    /// - Throws: The encoder's error.
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        let positions = bindings.indices.filter {
+            bindings[$0].source == .gamepadButton && TriggerButton.codes.contains(bindings[$0].code)
+        }
+        try values.encode(id, forKey: .id)
+        try values.encode(name, forKey: .name)
+        try values.encode(
+            bindings.indices.filter { !positions.contains($0) }.map { bindings[$0] },
+            forKey: .bindings
+        )
+        try values.encode(positions.map { bindings[$0] }, forKey: .triggerBindings)
+        try values.encode(positions, forKey: .triggerPositions)
     }
 }
 

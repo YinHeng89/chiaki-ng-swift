@@ -1017,14 +1017,7 @@ extension MobileControlsForm {
     }
 
     private func captureButtons(for capture: ControlsCapture) -> [Int] {
-        switch capture.family {
-        case .playStation:
-            Array(0...15) + [20]
-        case .xbox, .nintendo:
-            Array(0...15)
-        case .generic:
-            Array(0..<ControllerGlyphs.buttonCount)
-        }
+        ControllerGlyphs.bindableButtons(family: capture.family)
     }
 
     private static func sentence(for change: ControlsChange) -> LocalizedStringResource {

@@ -223,10 +223,6 @@ struct ControlsBindingBoard: View {
             return .none
         }
         switch control {
-        case .leftTrigger:
-            return .analog(ControllerGlyphs.leftTrigger(family: family).name)
-        case .rightTrigger:
-            return .analog(ControllerGlyphs.rightTrigger(family: family).name)
         case .leftStickUp, .leftStickDown, .leftStickLeft, .leftStickRight:
             return .analog(.settingsControlsButtonLeftStick)
         case .rightStickUp, .rightStickDown, .rightStickLeft, .rightStickRight:

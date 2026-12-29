@@ -212,6 +212,7 @@ use its types without inheriting a framework or the C++ interoperability mode.
 - ``TouchpadSource``
 - ``TouchpadSurface``
 - ``TouchpadTiming``
+- ``TriggerButton``
 - ``VirtualGamepad``
 - ``VirtualGamepadPresence``
 - ``VirtualTouchpad``

@@ -207,7 +207,7 @@ struct GameInputLane {
             let code = assignment.buttonLayout.code(Int(event.control), family: assignment.family)
             return applyButton(Int32(code), down: event.value != 0, at: event.timestamp_us)
         case ControllerInputEvent.axis:
-            return applyAxis(Int(event.control), value: Int(event.value))
+            return applyTrigger(Int(event.control), value: Int(event.value), at: event.timestamp_us)
         case ControllerInputEvent.sensor:
             guard assignment.motionSource == .controller, !stickGyro.turning else {
                 return Outcome()
@@ -263,8 +263,32 @@ struct GameInputLane {
                 return Outcome()
             }
         }
-        mapper.press(source: .gamepadButton, code: Int(code), down: down, preset: assignment.preset)
+        pressMapped(code, down: down)
         return Outcome(changed: true)
+    }
+
+    /// Presses or releases what a button is bound to; a trigger that stays analog reaches the console through
+    /// its axis instead.
+    private mutating func pressMapped(_ code: Int32, down: Bool) {
+        if TriggerButton.codes.contains(Int(code)), !assignment.preset.triggerPressesButton(Int(code)) {
+            return
+        }
+        mapper.press(source: .gamepadButton, code: Int(code), down: down, preset: assignment.preset)
+    }
+
+    /// Applies an axis, and for a trigger, presses or releases it as a button as it crosses the line: one that
+    /// stays analog only holds the gyro or the touch button and is blocked like a held button.
+    private mutating func applyTrigger(_ axis: Int, value: Int, at now: UInt64) -> Outcome {
+        let moved = applyAxis(axis, value: value)
+        guard let trigger = TriggerButton.code(forAxis: axis).map(Int32.init) else {
+            return moved
+        }
+        let down = TriggerButton.isPressed(value, wasPressed: held.contains(trigger))
+        guard down != held.contains(trigger) else {
+            return moved
+        }
+        let pressed = applyButton(trigger, down: down, at: now)
+        return Outcome(changed: moved.changed || pressed.changed, actions: moved.actions + pressed.actions)
     }
 
     private mutating func applyAxis(_ axis: Int, value: Int) -> Outcome {
@@ -293,11 +317,15 @@ struct GameInputLane {
     /// Builds the PlayStation controller state to send to the console, merging mapped controller input,
     /// overlay input, emulated touchpad, stick gyro taps, motion and adaptive trigger state.
     func state() -> ControllerState {
-        let effective = axes.indices.map {
+        var effective = axes.indices.map {
             blockedAxes.contains($0) || (touch.capturesRightStick && Self.rightStick.contains($0))
                 ? 0
                 : axes[$0]
         }
+        (effective[4], effective[5]) = assignment.preset.routedTriggers(
+            left: effective[4],
+            right: effective[5]
+        )
         var state = mapper.state
         state.addRawAxes(effective, preferences: assignment.preferences)
         if stickGyro.capturesRightStick {

@@ -128,6 +128,9 @@ import PlatformUI
     private var stream: Stream?
     private weak var lastWindow: PlatformWindow?
     private var buttonCapture: ButtonCapture?
+    /// Each controller's last trigger axis values, by device and axis, so a button capture knows which triggers
+    /// are already held when it begins.
+    private var triggerAxes: [UInt32: [Int: Int]] = [:]
     /// The family of the controller driving menus, used to pick button glyphs.
     private(set) var navigationFamily = ControllerFamily.playStation
     /// Whether the menu controller's face buttons follow their position or their printed labels.
@@ -172,6 +175,11 @@ import PlatformUI
         let id: UUID
         let device: UInt32?
         var state = ControllerButtonCaptureState()
+        /// The triggers pulled past the line, which count as held buttons.
+        var pulled = Set<Int>()
+        /// The triggers let go since the capture began, or already at rest then; one held then is not a new
+        /// press. A digital trigger sends nothing at rest, so one never seen counts as at rest.
+        var released = Set<Int>()
         let receive: (ControllerButtonCaptureState.Outcome) -> Void
     }
 
@@ -186,7 +194,14 @@ import PlatformUI
         receive: @escaping (ControllerButtonCaptureState.Outcome) -> Void
     ) -> UUID {
         let id = UUID()
-        buttonCapture = ButtonCapture(id: id, device: device, receive: receive)
+        var capture = ButtonCapture(id: id, device: device, receive: receive)
+        let axes = (device ?? navigationDevice).flatMap { triggerAxes[$0] } ?? [:]
+        capture.released = Set([4, 5].compactMap { axis in
+            TriggerButton.isPressed(axes[axis] ?? 0, wasPressed: false)
+                ? nil
+                : TriggerButton.code(forAxis: axis)
+        })
+        buttonCapture = capture
         return id
     }
 
@@ -533,6 +548,7 @@ extension SDLInputCoordinator {
     }
 
     private func process(_ event: nx_input_event, now: TimeInterval) -> Bool {
+        rememberTriggers(event)
         if event.kind == ControllerInputEvent.added || event.kind == ControllerInputEvent.removed {
             traceConnection(event)
             controllersChanged()
@@ -591,6 +607,16 @@ extension SDLInputCoordinator {
         }
     }
 
+    /// Keeps each controller's last trigger values for a button capture, forgetting a controller that leaves.
+    private func rememberTriggers(_ event: nx_input_event) {
+        if event.kind == ControllerInputEvent.removed {
+            triggerAxes[event.instance] = nil
+        } else if event.kind == ControllerInputEvent.axis,
+                  TriggerButton.code(forAxis: Int(event.control)) != nil {
+            triggerAxes[event.instance, default: [:]][Int(event.control)] = Int(event.value)
+        }
+    }
+
     private func handsControllerToStream(_ event: nx_input_event) -> Bool {
         guard event.kind == ControllerInputEvent.button,
               navigation.handsControllerToStream(Int(event.control), down: event.value != 0) else {
@@ -614,11 +640,38 @@ extension SDLInputCoordinator {
     }
 
     private func captureButton(_ event: nx_input_event, now: TimeInterval) -> Bool {
-        guard var capture = buttonCapture, route == .menu, event.kind == ControllerInputEvent.button,
+        guard var capture = buttonCapture, route == .menu,
               event.instance == capture.device ?? navigationDevice else {
             return false
         }
-        let result = capture.state.button(Int(event.control), down: event.value != 0, now: now)
+        let press: (code: Int, down: Bool)
+        switch event.kind {
+        case ControllerInputEvent.button:
+            press = (Int(event.control), event.value != 0)
+        case ControllerInputEvent.axis:
+            guard let trigger = TriggerButton.code(forAxis: Int(event.control)) else {
+                return false
+            }
+            // A trigger is a button once pulled past the line; travel of one the capture is not holding goes on to
+            // the menus, so a trigger held from before can let go of what it held there
+            let down = TriggerButton.isPressed(Int(event.value), wasPressed: capture.pulled.contains(trigger))
+            if !down {
+                capture.released.insert(trigger)
+            }
+            guard down != capture.pulled.contains(trigger), capture.released.contains(trigger) else {
+                buttonCapture = capture
+                return capture.pulled.contains(trigger) && !capture.state.finished
+            }
+            if down {
+                capture.pulled.insert(trigger)
+            } else {
+                capture.pulled.remove(trigger)
+            }
+            press = (trigger, down)
+        default:
+            return false
+        }
+        let result = capture.state.button(press.code, down: press.down, now: now)
         if let outcome = result.outcome {
             buttonCapture = nil
             capture.receive(outcome)

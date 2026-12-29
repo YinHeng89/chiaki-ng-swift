@@ -234,6 +234,22 @@ extension ControlsSettingsFeature.State {
         await clock.advance(by: ControlsSettingsFeature.buttonCaptureTimeout)
     }
 
+    @Test func aControllerCaptureBindsATrigger() async {
+        let clock = TestClock()
+        let store = store(clock: clock)
+        store.exhaustivity = .off(showSkippedAssertions: false)
+        let presetID = store.state.draft.selectedPresetID
+        await store.send(.captureButton(.cross, presetID))
+        await store.send(.captured(id, TriggerButton.right, "")) {
+            $0.mode = .idle
+        }
+        await store.receive(\.delegate.committed)
+        #expect(store.state.draft.presets[0].bindings.contains {
+            $0.source == .gamepadButton && $0.code == TriggerButton.right && $0.target == .cross
+        })
+        await clock.advance(by: ControlsSettingsFeature.buttonCaptureTimeout)
+    }
+
     @Test func aControllerButtonCaptureTimesOut() async {
         let clock = TestClock()
         let store = store(clock: clock)

@@ -228,13 +228,13 @@ struct ControlsBindingCapture: Reducer {
         let previous = capture.restores ?? state.draft
         switch capture.source {
         case .macKey:
-            guard (0...127).contains(code), !label.isEmpty, label.count <= 40 else {
+            guard InputSource.macKey.accepts(code), !label.isEmpty, label.count <= 40 else {
                 return .none
             }
             let binding = InputBinding(source: .macKey, code: code, label: label, target: capture.target)
             return assign(binding, to: destination, previous: previous, state: &state)
         case .gamepadButton:
-            guard (0...25).contains(code) else {
+            guard InputSource.gamepadButton.accepts(code) else {
                 return .none
             }
             let name = ControllerGlyphs.button(code, family: capture.family, layout: capture.layout).name
@@ -257,15 +257,7 @@ struct ControlsBindingCapture: Reducer {
 extension ControlsBindingCapture {
     private func assign(_ binding: InputBinding, to destination: Destination, previous: ControlsConfiguration,
                         state: inout State) -> Effect<Action> {
-        let maximum = switch binding.source {
-        case .macKey:
-            127
-        case .mouseButton:
-            7
-        case .gamepadButton:
-            25
-        }
-        guard (-1...maximum).contains(binding.code), binding.label.count <= 40,
+        guard binding.code == -1 || binding.source.accepts(binding.code), binding.label.count <= 40,
               let index = state.draft.presets.firstIndex(where: { $0.id == destination.presetID }) else {
             return .none
         }

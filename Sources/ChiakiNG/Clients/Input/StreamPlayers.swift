@@ -370,10 +370,12 @@ final class StreamPlayers {
             deviceMotion: motion.deviceMotionAvailable && phoneMotionDrivesGyro
         )
         // A button mapped to the touchpad click counts only when the controller has it, or nothing would be
-        // left to click with
+        // left to click with; triggers are axes, so they never show in its buttons
         var controllerClicks = false
         if let device = playerOne.device, device.id != ControllerDevice.keyboardID {
-            controllerClicks = device.touchpad || lane.touchButton.map { device.has(button: Int($0)) } == true
+            controllerClicks = device.touchpad || lane.touchButton.map {
+                TriggerButton.codes.contains(Int($0)) || device.has(button: Int($0))
+            } == true
         }
         overlay.controllerClicksTouchpad(controllerClicks)
         environment.pipeline.assign(pad: 0, lane, live: phase == .active)

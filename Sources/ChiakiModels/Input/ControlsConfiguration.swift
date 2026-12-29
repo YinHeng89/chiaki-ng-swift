@@ -99,10 +99,11 @@ public struct ControlsConfiguration: Codable, Equatable, Sendable {
              touchpadTapClicksMode,
              touchpadClickOnly, touchpadClickOnlyOffered, touchpadShortcut,
              streamMenuShortcut, backgroundInput,
-             deviceMotion, virtualGamepad, lightbar
+             deviceMotion, virtualGamepad, lightbar, triggersBindable
     }
 
-    /// Decodes a configuration, upgrading the older keyboard switch.
+    /// Decodes a configuration, upgrading the older keyboard switch, and binding each trigger to itself in presets
+    /// saved before triggers could be bound.
     ///
     /// - Parameter decoder: The decoder holding the stored configuration.
     /// - Throws: `DecodingError` when a required value is missing or has the wrong type.
@@ -115,6 +116,11 @@ public struct ControlsConfiguration: Codable, Equatable, Sendable {
             ?? Array(repeating: nil, count: Self.playerCount - 1)
         selectedPresetID = try values.decode(UUID.self, forKey: .selectedPresetID)
         presets = try values.decode([InputPreset].self, forKey: .presets)
+        if try values.decodeIfPresent(Bool.self, forKey: .triggersBindable) != true {
+            for index in presets.indices {
+                presets[index].bindUnboundTriggers()
+            }
+        }
         controllers = try values.decode([String: ControllerPreferences].self, forKey: .controllers)
         remembered = try values
             .decodeIfPresent([String: RememberedController].self, forKey: .remembered) ?? [:]
@@ -179,6 +185,7 @@ public struct ControlsConfiguration: Codable, Equatable, Sendable {
         try values.encode(deviceMotion, forKey: .deviceMotion)
         try values.encode(virtualGamepad, forKey: .virtualGamepad)
         try values.encode(lightbar, forKey: .lightbar)
+        try values.encode(true, forKey: .triggersBindable)
     }
 
     /// Whether the keyboard drives the controller.
@@ -376,12 +383,7 @@ public struct ControlsConfiguration: Codable, Equatable, Sendable {
                 let source = binding.target == .gyroHold
                     ? "\(binding.source.rawValue):\(binding.code):hold"
                     : "\(binding.source.rawValue):\(binding.code)"
-                let maximum = binding.source == .macKey
-                    ? 127
-                    : binding.source == .mouseButton
-                        ? 7
-                        : 25
-                guard (0...maximum).contains(binding.code), binding.label.count <= 40,
+                guard binding.source.accepts(binding.code), binding.label.count <= 40,
                       sources.insert(source).inserted,
                       targets.insert("\(binding.source.rawValue):\(binding.target.rawValue)").inserted else {
                     throw InputFailure.duplicateBinding

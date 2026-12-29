@@ -35,6 +35,21 @@ public enum InputSource: String, Codable, Sendable, CaseIterable {
     /// A mouse button, by button number.
     case mouseButton
 
-    /// A gamepad button, by the input layer's button index.
+    /// A gamepad button, by the input layer's button index, or a trigger read as one.
     case gamepadButton
+
+    /// Returns whether a binding of this source can hold a code.
+    ///
+    /// - Parameter code: The key, mouse button or gamepad button code.
+    /// - Returns: `true` for a key up to 127, a mouse button up to 7, or a gamepad button up to 25 or a trigger.
+    public func accepts(_ code: Int) -> Bool {
+        switch self {
+        case .macKey:
+            (0...127).contains(code)
+        case .mouseButton:
+            (0...7).contains(code)
+        case .gamepadButton:
+            (0...25).contains(code) || TriggerButton.codes.contains(code)
+        }
+    }
 }

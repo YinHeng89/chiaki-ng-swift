@@ -110,21 +110,30 @@ struct BindingRow: View {
     }
     private var buttonChoices: [Int] {
         let common = Array(0...20)
-        guard let code = binding(.gamepadButton)?.code, code > 20 else {
-            return family == .generic
-                ? Array(0..<ControllerGlyphs.buttonCount)
-                : common
+        let choices = family == .generic
+            ? Array(0..<ControllerGlyphs.buttonCount)
+            : common
+        guard let code = binding(.gamepadButton)?.code, !choices.contains(code),
+              !TriggerButton.codes.contains(code) else {
+            return choices + TriggerButton.codes
         }
-        return common + [code]
+        return choices + [code] + TriggerButton.codes
     }
     /// Returns the generic name of an SDL gamepad button index.
     ///
     /// - Parameter code: The button index.
-    /// - Returns: The name from `buttons`, or "Button N" for indices past the list.
+    /// - Returns: The name from `buttons`, the trigger's name, or "Button N" for other indices.
     static func buttonName(_ code: Int) -> LocalizedStringResource {
-        buttons.indices.contains(code)
-            ? buttons[code]
-            : .settingsControlsButtonNumbered(number: code)
+        switch code {
+        case buttons.indices:
+            buttons[code]
+        case TriggerButton.left:
+            .playbackGlyphsLeftTrigger
+        case TriggerButton.right:
+            .playbackGlyphsRightTrigger
+        default:
+            .settingsControlsButtonNumbered(number: code)
+        }
     }
 
     /// Returns the label of a binding chosen from a row's picker.
@@ -134,8 +143,8 @@ struct BindingRow: View {
     ///   - code: The button index.
     /// - Returns: The controller button's name, or the mouse button's number.
     static func pickedLabel(source: InputSource, code: Int) -> String {
-        let name: LocalizedStringResource = source == .gamepadButton && buttons.indices.contains(code)
-            ? buttons[code]
+        let name: LocalizedStringResource = source == .gamepadButton
+            ? buttonName(code)
             : .settingsControlsMouseNumbered(number: code + 1)
         return name.english
     }

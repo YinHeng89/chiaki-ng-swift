@@ -129,8 +129,7 @@ struct ControllerArtwork: Equatable, Sendable {
         .dpadUp: 11, .down: 12, .left: 13, .right: 14, .touchpad: 20
     ]
 
-    /// Where a control sits when its button is the controller's own: the button bound to it, or the trigger
-    /// that drives it without a binding.
+    /// Where a control sits when its button is the controller's own: the button or trigger bound to it.
     ///
     /// - Parameters:
     ///   - control: The console control.
@@ -140,16 +139,15 @@ struct ControllerArtwork: Equatable, Sendable {
     /// - Returns: The position, or `nil` when the control has no place on the drawing.
     func position(of control: PlayStationControl, code: Int?, family: ControllerFamily,
                   layout: ButtonLayout) -> CGPoint? {
-        if let code {
-            return buttons[layout.code(code, family: family)]
-        }
-        switch control {
-        case .leftTrigger:
-            return leftTrigger
-        case .rightTrigger:
-            return rightTrigger
-        default:
-            return nil
+        switch code.map({ layout.code($0, family: family) }) {
+        case nil:
+            nil
+        case TriggerButton.left:
+            leftTrigger
+        case TriggerButton.right:
+            rightTrigger
+        case let code?:
+            buttons[code]
         }
     }
 
@@ -158,10 +156,14 @@ struct ControllerArtwork: Equatable, Sendable {
     /// - Parameter control: The console control.
     /// - Returns: The position, or `nil` for controls that are not buttons, such as stick directions.
     func consolePosition(of control: PlayStationControl) -> CGPoint? {
-        if let code = Self.consoleButtons[control] {
-            return buttons[code]
+        switch control {
+        case .leftTrigger:
+            return leftTrigger
+        case .rightTrigger:
+            return rightTrigger
+        default:
+            return Self.consoleButtons[control].flatMap { buttons[$0] }
         }
-        return position(of: control, code: nil, family: .playStation, layout: .position)
     }
 
     /// The drawing's image, loaded once per drawing.

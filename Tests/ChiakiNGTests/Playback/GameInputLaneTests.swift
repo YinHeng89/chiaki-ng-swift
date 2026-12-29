@@ -511,3 +511,84 @@ private func clickOnly(_ lane: GameInputLane) -> ControllerState {
     seat.overlay = GameInputLane.Overlay(touches: resting)
     #expect(clickOnly(seat).touches.isEmpty)
 }
+
+private func lane(_ preset: InputPreset) -> GameInputLane {
+    var subject = GameInputLane(GameInputLane.Assignment(
+        device: 1, name: "Pad", preset: preset, preferences: ControllerPreferences(), chord: nil,
+        ownsMicrophone: false, blocksStreamMenuChord: false
+    ))
+    _ = subject.setLive(true)
+    return subject
+}
+
+@Test func triggersStayAnalogOnTheStandardPreset() {
+    var subject = lane(.standard)
+    _ = subject.apply(axis(4, 16384))
+    _ = subject.apply(axis(5, 32767))
+    #expect(subject.state().leftTrigger == 127)
+    #expect(subject.state().rightTrigger == 255)
+    #expect(subject.state().buttons == 0)
+}
+
+@Test func aTriggerBoundToAButtonPressesItPastTheLine() {
+    var preset = InputPreset.standard
+    preset.assign(InputBinding(source: .gamepadButton, code: TriggerButton.right, label: "", target: .cross))
+    var subject = lane(preset)
+    _ = subject.apply(axis(5, 4000))
+    #expect(subject.state().buttons & cross == 0)
+    #expect(subject.state().rightTrigger == 0)
+    let pulled = subject.apply(axis(5, 20000))
+    #expect(pulled.changed)
+    #expect(subject.state().buttons & cross == cross)
+    #expect(subject.state().rightTrigger == 0)
+    _ = subject.apply(axis(5, 7000))
+    #expect(subject.state().buttons & cross == cross)
+    _ = subject.apply(axis(5, 1000))
+    #expect(subject.state().buttons & cross == 0)
+    _ = subject.apply(button(0, down: true))
+    #expect(subject.state().rightTrigger == 255)
+}
+
+@Test func swappedTriggersSwapTheirPull() {
+    var preset = InputPreset.standard
+    preset.assign(InputBinding(source: .gamepadButton, code: TriggerButton.right, label: "",
+                               target: .leftTrigger))
+    var subject = lane(preset)
+    _ = subject.apply(axis(5, 32767))
+    #expect(subject.state().leftTrigger == 255)
+    #expect(subject.state().rightTrigger == 0)
+}
+
+@Test func aTriggerHeldWhenALaneGoesLiveStaysOutUntilReleased() {
+    var preset = InputPreset.standard
+    preset.assign(InputBinding(source: .gamepadButton, code: TriggerButton.left, label: "", target: .cross))
+    var subject = GameInputLane(GameInputLane.Assignment(
+        device: 1, name: "Pad", preset: preset, preferences: ControllerPreferences(), chord: nil,
+        ownsMicrophone: false, blocksStreamMenuChord: false
+    ))
+    _ = subject.apply(axis(4, 32767))
+    _ = subject.setLive(true)
+    _ = subject.apply(axis(4, 32000))
+    #expect(subject.state().buttons & cross == 0)
+    _ = subject.apply(axis(4, 0))
+    _ = subject.apply(axis(4, 32767))
+    #expect(subject.state().buttons & cross == cross)
+}
+
+@Test func gyroHoldOnAnAnalogTriggerHoldsTheGyroAndKeepsThePull() {
+    var preset = InputPreset.standard
+    preset.bindings.append(InputBinding(source: .gamepadButton, code: TriggerButton.left, label: "",
+                                        target: .gyroHold))
+    var subject = GameInputLane(GameInputLane.Assignment(
+        device: 1, name: "Pad", preset: preset, preferences: ControllerPreferences(), chord: nil,
+        ownsMicrophone: false, blocksStreamMenuChord: false, gyroButton: Int32(TriggerButton.left),
+        stickGyroMode: .whileHeld
+    ))
+    _ = subject.setLive(true)
+    _ = subject.apply(axis(2, 32767))
+    _ = subject.apply(axis(4, 32767, at: 1_100_000))
+    turn(&subject, from: 2_000_000)
+    #expect(subject.state().rightX == 0)
+    #expect((subject.state().motion?.gyro.y ?? 0) < 0)
+    #expect(subject.state().leftTrigger == 255)
+}
