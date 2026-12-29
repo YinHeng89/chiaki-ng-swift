@@ -89,8 +89,12 @@ final class NativeStreamPlayer: StreamPlayer {
         var generated120: Bool
         var chosen: Bool
     }
-    private var audio3DAvailable = false
+    /// Whether the stream carries the console's 3D audio, and the Takion version that decided it; `nil` for a
+    /// stream that never carries it, such as a guest's.
+    private var audio3D: StreamAudio3D?
     private var outputRoute: AudioOutputWatcher?
+    /// Settles 3D audio by the Takion version the stream agreed.
+    private var audio3DSettling: Task<Void, Never>?
     #if os(iOS)
         private var backgroundPause: BackgroundVideoPause?
     #endif
@@ -298,6 +302,37 @@ final class NativeStreamPlayer: StreamPlayer {
         return statistics
     }
 
+    /// Settles 3D audio by the Takion version the stream agreed, which negotiation can move from the one asked for,
+    /// reading from when the session connects, picture or not, until the core knows it or the player disconnects.
+    private func settleAudio3D(_ deliver: @escaping (PlayerSignal?) -> Void) {
+        guard audio3D != nil else {
+            return
+        }
+        audio3DSettling?.cancel()
+        audio3DSettling = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, let asked = self.audio3D else {
+                    return
+                }
+                let statistics = self.statistics
+                if statistics.takionVersionKnown {
+                    let takion = UInt32(statistics.takionVersion)
+                    let agreed = StreamAudio3D(
+                        available: PlayBridge.supportsAudio3D(takion: takion),
+                        takion: takion
+                    )
+                    if agreed != asked {
+                        self.audio3D = agreed
+                        self.applySoundRendering()
+                        deliver(.event(.audio3D(agreed)))
+                    }
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+    }
+
     /// Delivers every session handler to `receive`, in the order the player fires them.
     ///
     /// - Parameter receive: Called on the main actor for each signal.
@@ -312,6 +347,7 @@ final class NativeStreamPlayer: StreamPlayer {
         }
         connectSession(deliver)
         connectCloud(deliver)
+        settleAudio3D(deliver)
         outputRoute?.stop()
         outputRoute = AudioOutputWatcher { [weak self] in
             self?.applySoundRendering()
@@ -406,6 +442,8 @@ final class NativeStreamPlayer: StreamPlayer {
     /// Drops every handler, stops following the audio output device and, on iOS, stops pausing video in the
     /// background.
     func disconnect() {
+        audio3DSettling?.cancel()
+        audio3DSettling = nil
         native.firstFramePresentedHandler = nil
         native.displayProhibitedHandler = nil
         native.halfRatePicturesHandler = nil
@@ -844,9 +882,10 @@ extension NativeStreamPlayer {
     ///
     /// - Parameters:
     ///   - sound: The settings.
-    ///   - audio3DAvailable: Whether the stream can carry the console's 3D audio.
+    ///   - audio3D: Whether the stream can carry the console's 3D audio at the Takion version it asks for, or `nil`
+    ///     when it never can; the version the stream agrees settles it once the session connects.
     ///   - controllerSpeakerAvailable: Whether the stream can carry controller speaker sounds.
-    func apply(_ sound: SoundSettings, audio3DAvailable: Bool, controllerSpeakerAvailable: Bool = false) {
+    func apply(_ sound: SoundSettings, audio3D: StreamAudio3D?, controllerSpeakerAvailable: Bool = false) {
         native.audioOutputDevice = sound.outputDevice
         native.audioVolume = sound.volume
         native.chatVolume = sound.chatVolume
@@ -854,7 +893,7 @@ extension NativeStreamPlayer {
         native.requestedAudioChannels = 2
         native.controllerSpeakerEnabled = sound.controllerSpeaker && controllerSpeakerAvailable
         spatialAudio = sound.spatialAudio
-        self.audio3DAvailable = audio3DAvailable
+        self.audio3D = audio3D
         applySoundRendering()
     }
 
@@ -904,7 +943,7 @@ extension NativeStreamPlayer {
     private func applySoundRendering() {
         let rendering = spatialAudio.rendering(
             for: AudioOutputs.kind(device: native.audioOutputDevice),
-            audio3DAvailable: audio3DAvailable
+            audio3DAvailable: audio3D?.available ?? false
         )
         native.audio3DEnabled = rendering == .audio3D
         native.audioSpatialEnabled = rendering == .spatial

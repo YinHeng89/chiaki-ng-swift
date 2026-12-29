@@ -19,6 +19,9 @@ public enum StreamSessionEvent: Equatable, Sendable {
     /// The picture is switched off for this stream, so only sound plays.
     case videoDisabled(Bool)
 
+    /// Whether the stream carries the console's 3D audio, at the Takion version it starts with.
+    case audio3D(StreamAudio3D)
+
     /// How the picture fits the window when the stream starts.
     case videoFit(VideoFit)
 

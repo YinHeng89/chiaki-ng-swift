@@ -119,11 +119,18 @@ final class CloudStreamLauncher {
         player.apply(picture.adjustments, reduceBanding: picture.reduceBanding)
         player.apply(picture.presentationTiming)
         let sound = await settings.sound()
-        player.apply(sound, audio3DAvailable: PlayBridge.supportsAudio3D(
+        let audio3D = await settings.audio3D(
             request.title.service == .psCloud
                 ? .psCloud
                 : .psNow
-        ), controllerSpeakerAvailable: request.title.service == .psCloud)
+        )
+        player.apply(
+            sound,
+            audio3D: request.title.service == .psCloud
+                ? audio3D
+                : nil,
+            controllerSpeakerAvailable: request.title.service == .psCloud
+        )
         player.apply(sound.media)
         player.configure(
             output: picture.output(for: service),
@@ -137,6 +144,7 @@ final class CloudStreamLauncher {
         let session = opener.open(player)
         session.report(.videoDisabled(!sound.media.picture))
         session.report(.videoFit(picture.videoFit))
+        session.report(.audio3D(audio3D))
         return session
     }
 

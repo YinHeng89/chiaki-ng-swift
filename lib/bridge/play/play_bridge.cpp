@@ -90,8 +90,9 @@ auto PlayBridge::supports_audio_channels(StreamTarget target,
   return AudioPath::supports(target, channels);
 }
 
-auto PlayBridge::supports_audio_3d(StreamTarget target) noexcept -> bool {
-  return AudioPath::supports_3d(target);
+auto PlayBridge::supports_audio_3d(std::uint32_t takion_version) noexcept
+    -> bool {
+  return libchiaking::play::SoundRequest::supports_3d(takion_version);
 }
 
 auto PlayBridge::port_guessing() noexcept -> PortGuessing {

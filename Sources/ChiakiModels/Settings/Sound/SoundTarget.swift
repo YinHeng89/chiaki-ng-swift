@@ -14,6 +14,26 @@ public enum SoundTarget: CaseIterable, Sendable {
     /// A PS Cloud stream.
     case psCloud
 
+    /// The Takion target streams of this kind run on.
+    public var takionTarget: TakionTarget {
+        switch self {
+        case .ps4:
+            .localPS4
+        case .ps5:
+            .localPS5
+        case .psNow:
+            .psNow
+        case .psCloud:
+            .psCloud
+        }
+    }
+
+    /// Whether consoles of this kind make 3D audio at all: a PS4 and PS Now never do, whatever Takion version they
+    /// are asked for.
+    public var makesAudio3D: Bool {
+        self == .ps5 || self == .psCloud
+    }
+
     /// The label shown for the target.
     public var title: LocalizedStringResource {
         switch self {

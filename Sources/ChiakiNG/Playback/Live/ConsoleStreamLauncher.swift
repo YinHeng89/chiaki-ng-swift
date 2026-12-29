@@ -137,11 +137,16 @@ final class ConsoleStreamLauncher {
         session.report(.videoFit(launchPresentation.videoFit ?? picture.videoFit))
         let profile = await player.configure(for: picture, ps5: ps5, route: route)
         let sound = await settings.sound()
-        player.apply(sound, audio3DAvailable: PlayBridge.supportsAudio3D(
+        let audio3D = await settings.audio3D(
             ps5
                 ? .ps5
-                : .ps4
-        ))
+                : .ps4,
+            console: console
+        )
+        player.apply(sound, audio3D: ps5
+            ? audio3D
+            : nil)
+        session.report(.audio3D(audio3D))
         player.apply(sound.media)
         session.report(.videoDisabled(!sound.media.picture))
         await settings.configureInternetConnection(player.native)

@@ -197,12 +197,15 @@ enum StreamTuning {
         await DisplayRefreshRate.showsGeneratedFrames(sourceFPS: fps, height: height)
     }
 
-    /// Whether the core plays the console's 3D audio for a stream.
+    /// Whether the core plays the console's 3D audio for a kind of stream at this build's Takion version, until the
+    /// running stream says what it carries at the version it uses.
     ///
     /// - Parameter context: The kind of stream.
-    /// - Returns: `false` for a guest and for targets the core gives no 3D audio.
+    /// - Returns: `false` for a guest and below Takion 15.
     static func audio3DAvailable(_ context: StreamTuningContext) -> Bool {
-        context.soundTarget.map(PlayBridge.supportsAudio3D) ?? false
+        context.soundTarget.map {
+            PlayBridge.supportsAudio3D(takion: PlayBridge.builtProtocolVersion($0.takionTarget))
+        } ?? false
     }
 
     /// Applies a tuning configuration's volume, party chat volume and spatial audio to saved sound settings.

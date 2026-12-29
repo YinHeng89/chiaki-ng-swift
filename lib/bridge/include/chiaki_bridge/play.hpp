@@ -65,7 +65,7 @@ class PlayBridge {
       -> std::uint32_t;
   static auto supports_audio_channels(StreamTarget target,
                                       std::uint32_t channels) noexcept -> bool;
-  static auto supports_audio_3d(StreamTarget target) noexcept -> bool;
+  static auto supports_audio_3d(std::uint32_t takion_version) noexcept -> bool;
   static auto port_guessing() noexcept -> PortGuessing;
   static auto audio_buffering() noexcept -> AudioBuffering;
   static auto facts_of(

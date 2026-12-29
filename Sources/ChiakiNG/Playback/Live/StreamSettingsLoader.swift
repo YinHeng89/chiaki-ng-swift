@@ -1,4 +1,5 @@
 import ChiakiClients
+import ChiakiCoreBridge
 import ChiakiDiagnostics
 import ChiakiModels
 import Dependencies
@@ -27,6 +28,29 @@ struct StreamSettingsLoader: Sendable {
             ))
             return SoundSettings()
         }
+    }
+
+    /// Whether a stream carries the console's 3D audio, which takes Takion 15 or later: the version chosen for the
+    /// console, or for its kind of stream, or else this build's.
+    ///
+    /// - Parameters:
+    ///   - target: The kind of stream.
+    ///   - console: The console, for a version chosen for it alone.
+    /// - Returns: Whether 3D audio can play, and the version.
+    func audio3D(_ target: SoundTarget, console: HardwareID? = nil) async -> StreamAudio3D {
+        let developer = (try? await settings.load(DeveloperSettings.self)) ?? DeveloperSettings()
+        var chosen = ConsoleTakionVersions.automatic
+        if let console {
+            chosen = (try? await settings.load(ConsoleTakionVersions.self))?.version(for: console) ?? chosen
+        }
+        let takion = PlayBridge.takionVersion(
+            target.takionTarget,
+            chosen: developer.takionVersion(for: target.takionTarget, console: chosen)
+        )
+        return StreamAudio3D(
+            available: target.makesAudio3D && PlayBridge.supportsAudio3D(takion: takion),
+            takion: takion
+        )
     }
 
     /// The saved PlayStation accessibility settings, or settings that follow the device when they cannot be

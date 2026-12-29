@@ -316,10 +316,14 @@ int main() {
   assert(PlayBridge::supports_audio_channels(StreamTarget::local_ps4, 2));
   assert(PlayBridge::supports_audio_channels(StreamTarget::ps_cloud, 8));
   assert(!PlayBridge::supports_audio_channels(StreamTarget::local_ps5, 5));
-  assert(PlayBridge::supports_audio_3d(StreamTarget::local_ps5));
-  assert(PlayBridge::supports_audio_3d(StreamTarget::ps_cloud));
-  assert(!PlayBridge::supports_audio_3d(StreamTarget::local_ps4));
-  assert(!PlayBridge::supports_audio_3d(StreamTarget::ps_now));
+  for (const auto target : {StreamTarget::local_ps5, StreamTarget::ps_cloud})
+    assert(PlayBridge::supports_audio_3d(
+        PlayBridge::built_protocol_version(target)));
+  for (const auto target : {StreamTarget::local_ps4, StreamTarget::ps_now})
+    assert(!PlayBridge::supports_audio_3d(
+        PlayBridge::built_protocol_version(target)));
+  assert(!PlayBridge::supports_audio_3d(12));
+  assert(PlayBridge::supports_audio_3d(15));
 
 #if CHIAKI_KAKUSAN
   using chiaki_bridge::KakusanDevices;

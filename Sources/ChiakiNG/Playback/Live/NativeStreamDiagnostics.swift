@@ -84,9 +84,10 @@ import Foundation
         @Dependency(\.settings) var settings
         var developer = (try? await settings.load(DeveloperSettings.self)) ?? DeveloperSettings()
         if let consoleTakion, consoleTakion.version != ConsoleTakionVersions.automatic {
-            developer[consoleTakion.ps5
+            let target: TakionTarget = consoleTakion.ps5
                 ? .localPS5
-                : .localPS4] = consoleTakion.version
+                : .localPS4
+            developer[target] = developer.takionVersion(for: target, console: consoleTakion.version)
             @Dependency(\.logger) var logger
             await logger.log(.diagnostic(
                 .app,

@@ -190,6 +190,18 @@ public struct DeveloperSettings: Equatable, Sendable, Codable {
         }
     }
 
+    /// The Takion version chosen for a kind of stream: a console's own choice over the one for its target.
+    ///
+    /// - Parameters:
+    ///   - target: The kind of stream.
+    ///   - console: The version chosen for the console, or ``automaticTakionVersion``.
+    /// - Returns: The version, or ``automaticTakionVersion`` when the build's is used.
+    public func takionVersion(for target: TakionTarget, console: UInt32 = automaticTakionVersion) -> UInt32 {
+        console == Self.automaticTakionVersion
+            ? self[target]
+            : console
+    }
+
     /// The version override for a target.
     ///
     /// - Parameter target: The target.

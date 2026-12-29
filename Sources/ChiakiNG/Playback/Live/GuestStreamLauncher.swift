@@ -63,7 +63,7 @@ final class GuestStreamLauncher {
             consoleHaptics: false
         )
         follow(session, player: player, input: input)
-        player.apply(await settings.sound(), audio3DAvailable: false)
+        player.apply(await settings.sound(), audio3D: nil)
         @Dependency(\.kakusanGuestDesk) var desk
         desk.open(session.id.uuid, player: player.native)
         controls.attach(player)

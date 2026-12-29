@@ -35,6 +35,20 @@ import ComposableArchitecture
     #expect(reason(.guest, available: true) == "Not supported as a guest")
 }
 
+@Test func streamMenuAudio3DFollowsTheTakionVersionTheStreamStartedAt() {
+    func reason(_ context: StreamTuningContext, _ audio3D: StreamAudio3D) -> String? {
+        var state = StreamMenuReducer.State(context: context)
+        state.draft.audio3DAvailable = true
+        state.audio3D = audio3D
+        return state.audio3DDisabledReason.map { String(localized: $0) }
+    }
+    #expect(reason(.console(.local, ps5: true), StreamAudio3D(available: true, takion: 20)) == nil)
+    #expect(reason(.console(.local, ps5: true), StreamAudio3D(available: false, takion: 12))
+        == "Not supported on Takion 12")
+    #expect(reason(.console(.local, ps5: false), StreamAudio3D(available: false, takion: 9))
+        == "Not supported on PS4")
+}
+
 @MainActor @Test func streamMenuEditsChangeAudio3DAndSpatialIndependently() async {
     let id = UUID()
     let loaded = StreamTuningConfiguration(volume: 0.7, spatialAudio: SpatialAudio())

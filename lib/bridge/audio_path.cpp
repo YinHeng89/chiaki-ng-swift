@@ -39,22 +39,6 @@ auto AudioPath::supports(StreamTarget target, std::uint32_t channels) noexcept
   return false;
 }
 
-auto AudioPath::supports_3d(StreamTarget target) noexcept -> bool {
-  using libchiaking::catalog::ServiceGeneration;
-  using libchiaking::consoles::Generation;
-  switch (target) {
-    case StreamTarget::local_ps4:
-      return SoundRequest::supports_3d_on_console(Generation::ps4);
-    case StreamTarget::local_ps5:
-      return SoundRequest::supports_3d_on_console(Generation::ps5);
-    case StreamTarget::ps_now:
-      return SoundRequest::supports_3d_on_cloud(ServiceGeneration::old_service);
-    case StreamTarget::ps_cloud:
-      return SoundRequest::supports_3d_on_cloud(ServiceGeneration::ps5_cloud);
-  }
-  return false;
-}
-
 AudioPath::AudioPath(nx_bridge_log& log)
     : log_(log), output_(nx_audio_create(&log)) {}
 

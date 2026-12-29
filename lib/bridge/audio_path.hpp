@@ -27,7 +27,6 @@ class AudioPath {
 
   static auto supports(StreamTarget target, std::uint32_t channels) noexcept
       -> bool;
-  static auto supports_3d(StreamTarget target) noexcept -> bool;
 
   auto request_channels(std::uint32_t channels) noexcept -> bool;
   void request_controller_speaker(bool enabled) noexcept;

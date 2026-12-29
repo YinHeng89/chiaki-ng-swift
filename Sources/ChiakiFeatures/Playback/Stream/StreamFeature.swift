@@ -992,7 +992,7 @@ extension StreamFeature {
             return .none
         }
         switch event {
-        case .presented, .pictureRoute, .videoFit, .videoDisabled, .displayProhibited:
+        case .presented, .pictureRoute, .videoFit, .videoDisabled, .audio3D, .displayProhibited:
             return receivePicture(event, state: &state)
         case .connectionWaiting(let waiting):
             state.connection = waiting
@@ -1044,6 +1044,9 @@ extension StreamFeature {
         case .videoDisabled(let disabled):
             state.videoDisabled = disabled
             state.menu.videoDisabled = disabled
+            return .none
+        case .audio3D(let audio3D):
+            state.menu.audio3D = audio3D
             return .none
         case .displayProhibited(let prohibited):
             state.displayProhibited = prohibited
@@ -1179,6 +1182,7 @@ extension StreamFeature {
         state.menu.session = previous.session
         state.menu.displayProhibited = previous.displayProhibited
         state.menu.videoDisabled = previous.videoDisabled
+        state.menu.audio3D = previous.audio3D
         state.menu.navigation = previous.navigation
         return .none
     }

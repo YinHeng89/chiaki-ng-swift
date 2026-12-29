@@ -38,12 +38,24 @@ public struct PlayBridge: Sendable {
         chiaki_bridge.PlayBridge.built_protocol_version(streamTarget(target))
     }
 
-    /// Whether streams of a kind can carry the console's 3D audio.
+    /// The Takion version a stream starts at: the one chosen, or this build's when it is automatic.
     ///
-    /// - Parameter target: The kind of stream.
+    /// - Parameters:
+    ///   - target: The kind of stream.
+    ///   - chosen: The version chosen, or ``DeveloperSettings/automaticTakionVersion``.
+    /// - Returns: The version.
+    public static func takionVersion(_ target: TakionTarget, chosen: UInt32) -> UInt32 {
+        chosen == DeveloperSettings.automaticTakionVersion
+            ? builtProtocolVersion(target)
+            : chosen
+    }
+
+    /// Whether a stream at a Takion version can carry the console's 3D audio.
+    ///
+    /// - Parameter takion: The stream's Takion version.
     /// - Returns: The core's answer.
-    public static func supportsAudio3D(_ target: SoundTarget) -> Bool {
-        chiaki_bridge.PlayBridge.supports_audio_3d(streamTarget(target))
+    public static func supportsAudio3D(takion: UInt32) -> Bool {
+        chiaki_bridge.PlayBridge.supports_audio_3d(takion)
     }
 
     /// The datacenter measurements the core knows for a cloud service.
@@ -77,19 +89,6 @@ public struct PlayBridge: Sendable {
         case .localPS4:
             .local_ps4
         case .localPS5:
-            .local_ps5
-        case .psNow:
-            .ps_now
-        case .psCloud:
-            .ps_cloud
-        }
-    }
-
-    private static func streamTarget(_ target: SoundTarget) -> chiaki_bridge.StreamTarget {
-        switch target {
-        case .ps4:
-            .local_ps4
-        case .ps5:
             .local_ps5
         case .psNow:
             .ps_now

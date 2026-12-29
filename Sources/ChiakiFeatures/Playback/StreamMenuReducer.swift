@@ -66,6 +66,9 @@ import Foundation
         public var displayProhibited = false
         /// Whether the console has turned the video stream off.
         public var videoDisabled = false
+        /// Whether the running stream carries 3D audio, once its launcher has said, which settles what the saved
+        /// settings suggested.
+        public var audio3D: StreamAudio3D?
 
         /// Creates the menu state for a stream before anything has loaded.
         /// - Parameters:
@@ -92,7 +95,10 @@ import Foundation
             guard let target = context.soundTarget else {
                 return .playbackMenuSpatialAudioGuestUnsupported
             }
-            guard draft.audio3DAvailable else {
+            if let audio3D, !audio3D.available, target == .ps5 || target == .psCloud {
+                return .playbackMenuSpatialAudioTargetUnsupported(target: "Takion \(audio3D.takion)")
+            }
+            guard audio3D?.available ?? draft.audio3DAvailable else {
                 return .playbackMenuSpatialAudioTargetUnsupported(target: String(localized: target.title))
             }
             return nil
