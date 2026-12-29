@@ -238,6 +238,9 @@ typedef struct {
 /// Windows shown over the picture, by app or kind and level; see the surface's `windowsAbove`.
 /// Call on the main thread.
 - (NSArray<NSString *> *)windowsAboveStream;
+/// Other apps with windows over the picture in full screen; see the surface's `appsAboveFullScreen`.
+/// Call on the main thread.
+- (NSArray<NSString *> *)appsAboveFullScreen;
 - (CNRequestedStream)requestedStream;
 @property(nonatomic, readonly, nullable) NSNumber *generatedFrames;
 /// Frame generation's counts: supported, enabled, generated, bypassed and failures, as numbers.

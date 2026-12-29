@@ -30834,6 +30834,24 @@
         }
       }
     },
+    "playback.windowOverStreamDetail" : {
+      "comment" : "Detail of the toast saying another app's window is over the full-screen stream; app is that app's name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%(app)@ has a window over the full-screen stream, which can lower the frame rate. Quit it or play in a window for a smoother picture."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%(app)@ 有窗口位于全屏串流上方，可能会降低帧率。退出该应用或改用窗口模式，画面会更流畅。"
+          }
+        }
+      }
+    },
     "settings.about.allContributors" : {
       "extractionState" : "manual",
       "localizations" : {

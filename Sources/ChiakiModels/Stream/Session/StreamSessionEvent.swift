@@ -22,6 +22,10 @@ public enum StreamSessionEvent: Equatable, Sendable {
     /// Whether the stream carries the console's 3D audio, at the Takion version it starts with.
     case audio3D(StreamAudio3D)
 
+    /// Another app's window has stayed over the picture in full screen, which can hold the screen at a lower
+    /// rate; the app is named.
+    case windowOverPicture(String)
+
     /// How the picture fits the window when the stream starts.
     case videoFit(VideoFit)
 

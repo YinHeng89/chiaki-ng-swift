@@ -1127,6 +1127,24 @@
         }
       }
     },
+    "cloud.notice.windowOverStream" : {
+      "comment" : "Stream toast when another app's window stays over the full-screen stream.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another app is over the stream"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有其他应用遮挡了串流画面"
+          }
+        }
+      }
+    },
     "cloud.plus.essential" : {
       "extractionState" : "manual",
       "localizations" : {

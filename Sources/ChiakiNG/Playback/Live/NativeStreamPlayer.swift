@@ -95,6 +95,10 @@ final class NativeStreamPlayer: StreamPlayer {
     private var outputRoute: AudioOutputWatcher?
     /// Settles 3D audio by the Takion version the stream agreed.
     private var audio3DSettling: Task<Void, Never>?
+    #if os(macOS)
+        /// Looks for other apps' windows over a full-screen stream.
+        private var coveringWatch: Task<Void, Never>?
+    #endif
     #if os(iOS)
         private var backgroundPause: BackgroundVideoPause?
     #endif
@@ -333,6 +337,34 @@ final class NativeStreamPlayer: StreamPlayer {
         }
     }
 
+    #if os(macOS)
+        /// Looks over a full-screen stream for other apps' windows that stay above it, from its first frame until
+        /// the player disconnects, and says which once each.
+        private func watchCoveringApps(_ deliver: @escaping (PlayerSignal?) -> Void) {
+            guard coveringWatch == nil else {
+                return
+            }
+            coveringWatch = Task { @MainActor [weak self] in
+                var watch = CoveringAppWatch()
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: CoveringAppWatch.interval)
+                    guard !Task.isCancelled, let apps = self?.native.appsAboveFullScreen() else {
+                        return
+                    }
+                    if let app = watch.saw(apps, at: ProcessInfo.processInfo.systemUptime) {
+                        @Dependency(\.logger) var logger
+                        await logger.log(.diagnostic(
+                            .playback, .warning,
+                            "\(app) has kept a window over the full-screen stream, which can hold the screen "
+                                + "at a lower rate"
+                        ))
+                        deliver(.event(.windowOverPicture(app)))
+                    }
+                }
+            }
+        }
+    #endif
+
     /// Delivers every session handler to `receive`, in the order the player fires them.
     ///
     /// - Parameter receive: Called on the main actor for each signal.
@@ -359,8 +391,11 @@ final class NativeStreamPlayer: StreamPlayer {
     }
 
     private func connectSession(_ deliver: @escaping (PlayerSignal?) -> Void) {
-        native.firstFramePresentedHandler = {
+        native.firstFramePresentedHandler = { [weak self] in
             deliver(.event(.firstFrame))
+            #if os(macOS)
+                self?.watchCoveringApps(deliver)
+            #endif
         }
         native.displayProhibitedHandler = { prohibited in
             deliver(.event(.displayProhibited(prohibited)))
@@ -444,6 +479,10 @@ final class NativeStreamPlayer: StreamPlayer {
     func disconnect() {
         audio3DSettling?.cancel()
         audio3DSettling = nil
+        #if os(macOS)
+            coveringWatch?.cancel()
+            coveringWatch = nil
+        #endif
         native.firstFramePresentedHandler = nil
         native.displayProhibitedHandler = nil
         native.halfRatePicturesHandler = nil

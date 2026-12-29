@@ -88,6 +88,11 @@ typedef struct {
 /// own; the system's panels on iOS, such as Live Captions, are not visible to apps. Each entry
 /// names the window's app or kind and its level. Call on the main thread.
 - (NSArray<NSString *> *)windowsAbove;
+/// The apps whose windows sit over the picture while the stream window is in full screen and in
+/// sight, where any window above it makes the system composite every frame; empty in a window, on
+/// another Space and on iOS. Only apps someone can quit are named, each once, never parts of macOS
+/// such as the menu bar or Control Center. Call on the main thread.
+- (NSArray<NSString *> *)appsAboveFullScreen;
 @end
 
 NS_ASSUME_NONNULL_END

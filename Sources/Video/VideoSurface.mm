@@ -1875,6 +1875,50 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
   return names;
 }
 
+- (NSArray<NSString *> *)appsAboveFullScreen {
+  NSMutableOrderedSet<NSString *> *apps = [NSMutableOrderedSet orderedSet];
+#if TARGET_OS_OSX
+  NSWindow *window = self.window;
+  // Windows on another Space list above a full-screen window out of sight, so it must be in sight
+  if (!window || !window.visible || (window.styleMask & NSWindowStyleMaskFullScreen) == 0 ||
+      !window.onActiveSpace || (window.occlusionState & NSWindowOcclusionStateVisible) == 0) {
+    return @[];
+  }
+  // Window bounds come with the origin at the top left of the main screen
+  const CGFloat top = NSScreen.screens.firstObject.frame.size.height;
+  const NSRect frame = window.frame;
+  const CGRect stream =
+      CGRectMake(frame.origin.x, top - NSMaxY(frame), frame.size.width, frame.size.height);
+  const pid_t own = NSProcessInfo.processInfo.processIdentifier;
+  CFArrayRef list = CGWindowListCopyWindowInfo(
+      kCGWindowListOptionOnScreenAboveWindow | kCGWindowListExcludeDesktopElements,
+      (CGWindowID)window.windowNumber);
+  for (NSDictionary *info in (__bridge NSArray *)list) {
+    CGRect bounds = CGRectZero;
+    NSDictionary *described = info[(__bridge NSString *)kCGWindowBounds];
+    if ([info[(__bridge NSString *)kCGWindowOwnerPID] intValue] == own || !described ||
+        !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)described, &bounds) ||
+        [info[(__bridge NSString *)kCGWindowAlpha] doubleValue] <= 0 ||
+        !CGRectIntersectsRect(bounds, stream)) {
+      continue;
+    }
+    // Only an app someone can quit is named; the menu bar, Control Center, the Dock and other parts
+    // of macOS come and go with what is done in them
+    NSRunningApplication *app = [NSRunningApplication
+        runningApplicationWithProcessIdentifier:[info[(__bridge NSString *)kCGWindowOwnerPID]
+                                                    intValue]];
+    if (!app || [app.bundleURL.path hasPrefix:@"/System/"] || app.localizedName.length == 0) {
+      continue;
+    }
+    [apps addObject:app.localizedName];
+  }
+  if (list) {
+    CFRelease(list);
+  }
+#endif
+  return apps.array;
+}
+
 - (NSUInteger)generatedDrops {
   return _generatedDrops.load(std::memory_order_relaxed);
 }

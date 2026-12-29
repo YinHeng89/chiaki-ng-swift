@@ -1223,6 +1223,10 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
 - (void (^)(void))firstFramePresentedHandler {
   return _surface.firstFramePresentedHandler;
 }
+- (NSArray<NSString *> *)appsAboveFullScreen {
+  return [_surface appsAboveFullScreen];
+}
+
 - (NSArray<NSString *> *)windowsAboveStream {
   return [_surface windowsAbove];
 }

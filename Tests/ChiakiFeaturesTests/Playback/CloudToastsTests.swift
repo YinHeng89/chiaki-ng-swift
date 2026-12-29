@@ -241,6 +241,23 @@ private func cloudSource() -> StreamSource {
     await store.receive(.toasts(.clear))
 }
 
+@MainActor @Test func aWindowOverTheFullScreenStreamIsNamedInAToast() async {
+    let calls = StreamSessionCalls()
+    let store = calls.store()
+    await store.send(.start(cloudSource()))
+    await store.send(.event(firstSession, .firstFrame))
+    await store.send(.event(firstSession, .windowOverPicture("Notch Tool")))
+    let notice = CloudSystemNotice(
+        kind: .windowOverStream,
+        detail: String(localized: .playbackWindowOverStreamDetail(app: "Notch Tool"))
+    )
+    await store.receive(.toasts(.received(notice)))
+    #expect(store.state.toasts.shown?.notice.headline == "Another app is over the stream")
+    #expect(store.state.toasts.shown?.notice.lines.first?.hasPrefix("Notch Tool has a window over") == true)
+    await store.send(.failed(firstSession, .renderer))
+    await store.receive(.toasts(.clear))
+}
+
 @Test func theThirtyFrameHintOnlyPromisesGeneratedFramesWhereTheyCanBeMade() {
     #expect(StreamFeature.detail(.sharperAndSmoother) == .playbackThirtyFrameGameDetail)
     #expect(StreamFeature.detail(.sharperAndSmootherWithoutHDR) == .playbackThirtyFrameGameDetailHDR)

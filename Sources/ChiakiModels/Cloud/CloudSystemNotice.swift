@@ -94,6 +94,9 @@ public struct CloudSystemNotice: Equatable, Sendable {
 
         /// The game runs at 30 fps in a 60 fps stream; the notice's detail suggests streaming at 30 fps.
         case thirtyFrameGame
+
+        /// Another app's window stays over the full-screen stream; the notice's detail names the app.
+        case windowOverStream
     }
 
     /// What the console reported.
@@ -125,11 +128,15 @@ public struct CloudSystemNotice: Equatable, Sendable {
         return false
     }
 
-    /// How long the toast stays: longest for the 30 fps hint, whose advice takes a while to read, then the touchpad
-    /// notice, a trial running out, a trophy, an invitation, a message or how joining one ended, then anything else.
+    /// How long the toast stays: longest for the 30 fps hint, whose advice takes a while to read, then a window
+    /// over the stream, the touchpad notice, a trial running out, a trophy, an invitation, a message or how joining
+    /// one ended, then anything else.
     public var shownFor: Duration {
         if kind == .thirtyFrameGame {
             return .seconds(20)
+        }
+        if kind == .windowOverStream {
+            return .seconds(12)
         }
         if kind == .touchpadClickOnly {
             return .seconds(10)
@@ -205,6 +212,8 @@ public struct CloudSystemNotice: Equatable, Sendable {
             .cloudNoticeTouchpadClickOnly
         case .thirtyFrameGame:
             .cloudNoticeThirtyFrameGame
+        case .windowOverStream:
+            .cloudNoticeWindowOverStream
         }
     }
 

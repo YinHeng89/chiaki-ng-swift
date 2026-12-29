@@ -1006,7 +1006,7 @@ extension StreamFeature {
             state.followsOwnSession = true
             return .none
         case .cloudStep, .datacenterOffered, .datacenterSelected, .closing, .cloudNotice, .recording,
-             .captureThumbnail, .halfRatePictures:
+             .captureThumbnail, .halfRatePictures, .windowOverPicture:
             return receiveCloud(event, for: id, state: &state)
         case .startRetried(let attempt):
             return retried(attempt, for: id, state: &state)
@@ -1098,6 +1098,11 @@ extension StreamFeature {
             return toast(.received(CloudSystemNotice(
                 kind: .thirtyFrameGame,
                 detail: String(localized: Self.detail(advice))
+            )), state: state)
+        case .windowOverPicture(let app):
+            return toast(.received(CloudSystemNotice(
+                kind: .windowOverStream,
+                detail: String(localized: .playbackWindowOverStreamDetail(app: app))
             )), state: state)
         default:
             return .none

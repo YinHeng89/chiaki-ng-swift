@@ -156,15 +156,20 @@ private struct CloudToastCard: View {
             "hand.tap.fill"
         case .thirtyFrameGame:
             "film.stack"
+        case .windowOverStream:
+            "macwindow.on.rectangle"
         }
     }
 
-    /// Most details fit two lines; the 30 fps hint's advice needs room to end, with its delay.
+    /// Most details fit two lines; the 30 fps hint's advice and what to do about a window over the stream need room
+    /// to end.
     private var detailLineLimit: Int {
-        if case .thirtyFrameGame = notice.kind {
-            return 4
+        switch notice.kind {
+        case .thirtyFrameGame, .windowOverStream:
+            4
+        default:
+            2
         }
-        return 2
     }
 
     private var symbolColor: Color {
@@ -175,6 +180,8 @@ private struct CloudToastCard: View {
         case .screenshotSaved, .recordingSaved, .recordingResumed, .trophyEarned, .invitation, .message,
              .consoleJoined, .touchpadClickOnly, .thirtyFrameGame:
             .black.opacity(0.8)
+        case .windowOverStream:
+            .white
         }
     }
 
@@ -182,7 +189,7 @@ private struct CloudToastCard: View {
         switch notice.kind {
         case .trophyEarned(let grade):
             Self.trophyColor(grade)
-        case .screenshotRefused, .recordingRefused, .trialTimeLeft, .invitationJoinFailed:
+        case .screenshotRefused, .recordingRefused, .trialTimeLeft, .invitationJoinFailed, .windowOverStream:
             .orange
         case .recordingPaused, .recordingLimitReached, .capturesUploading:
             Palette.slate
