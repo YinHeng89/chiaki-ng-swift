@@ -28,6 +28,17 @@ import Testing
     #expect(String(bytes: data, encoding: .utf8)?.contains("\"takionVersion\"") == false)
 }
 
+@Test func developerSettingsTestPS5BandwidthUnlessTurnedOff() throws {
+    #expect(DeveloperSettings().testBandwidthLocalPS5)
+    let older = try JSONDecoder().decode(
+        DeveloperSettings.self, from: Data(#"{"takionLocalPS5":15,"negotiateLocalPS5":true}"#.utf8)
+    )
+    #expect(older.testBandwidthLocalPS5)
+    let off = DeveloperSettings(testBandwidthLocalPS5: false)
+    let roundTrip = try JSONDecoder().decode(DeveloperSettings.self, from: JSONEncoder().encode(off))
+    #expect(!roundTrip.testBandwidthLocalPS5)
+}
+
 @Test func developerSettingsAcceptOnlyImplementedTakionVersionsPerTarget() throws {
     #expect(DeveloperSettings.takionVersions == [9, 12, 15, 19, 20])
     #expect(try DeveloperSettings(allTakion: 20).validated().takionLocalPS5 == 20)

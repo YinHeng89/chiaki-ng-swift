@@ -1,7 +1,7 @@
 import Foundation
 
-/// The persisted developer overrides: a Takion protocol version and a negotiation switch per target, and how
-/// long a cloud library refresh blocks the next one.
+/// The persisted developer overrides: a Takion protocol version and a negotiation switch per target, whether PS5
+/// streams test bandwidth, and how long a cloud library refresh blocks the next one.
 ///
 /// Decoding upgrades the single version older versions stored and resets any version a target does not accept
 /// to automatic.
@@ -42,6 +42,9 @@ public struct DeveloperSettings: Equatable, Sendable, Codable {
     /// Whether PS Now streams negotiate the version.
     public var negotiatePSNow: Bool
 
+    /// Whether PS5 streams test the connection's bandwidth before they start, unless the console turns it off.
+    public var testBandwidthLocalPS5: Bool
+
     /// Whether PS Cloud streams negotiate the version.
     public var negotiatePSCloud: Bool
 
@@ -59,6 +62,7 @@ public struct DeveloperSettings: Equatable, Sendable, Codable {
     ///   - negotiateLocalPS5: Whether PS5 streams negotiate.
     ///   - negotiatePSNow: Whether PS Now streams negotiate.
     ///   - negotiatePSCloud: Whether PS Cloud streams negotiate.
+    ///   - testBandwidthLocalPS5: Whether PS5 streams test the connection's bandwidth.
     ///   - libraryRefreshCooldownMinutes: The minutes a cloud library refresh blocks the next one.
     public init(
         takionLocalPS4: UInt32 = Self.automaticTakionVersion,
@@ -69,6 +73,7 @@ public struct DeveloperSettings: Equatable, Sendable, Codable {
         negotiateLocalPS5: Bool = false,
         negotiatePSNow: Bool = false,
         negotiatePSCloud: Bool = false,
+        testBandwidthLocalPS5: Bool = true,
         libraryRefreshCooldownMinutes: UInt32 = Self.defaultLibraryRefreshCooldownMinutes
     ) {
         self.takionLocalPS4 = takionLocalPS4
@@ -79,6 +84,7 @@ public struct DeveloperSettings: Equatable, Sendable, Codable {
         self.negotiateLocalPS5 = negotiateLocalPS5
         self.negotiatePSNow = negotiatePSNow
         self.negotiatePSCloud = negotiatePSCloud
+        self.testBandwidthLocalPS5 = testBandwidthLocalPS5
         self.libraryRefreshCooldownMinutes = libraryRefreshCooldownMinutes
     }
 
@@ -97,6 +103,7 @@ public struct DeveloperSettings: Equatable, Sendable, Codable {
     private enum CodingKeys: String, CodingKey {
         case takionVersion, takionLocalPS4, takionLocalPS5, takionPSNow, takionPSCloud
         case negotiateLocalPS4, negotiateLocalPS5, negotiatePSNow, negotiatePSCloud
+        case testBandwidthLocalPS5
         case libraryRefreshCooldownMinutes
     }
 
@@ -125,6 +132,8 @@ public struct DeveloperSettings: Equatable, Sendable, Codable {
         negotiateLocalPS5 = try container.decodeIfPresent(Bool.self, forKey: .negotiateLocalPS5) ?? false
         negotiatePSNow = try container.decodeIfPresent(Bool.self, forKey: .negotiatePSNow) ?? false
         negotiatePSCloud = try container.decodeIfPresent(Bool.self, forKey: .negotiatePSCloud) ?? false
+        testBandwidthLocalPS5 = try container
+            .decodeIfPresent(Bool.self, forKey: .testBandwidthLocalPS5) ?? true
         let cooldown = try container.decodeIfPresent(UInt32.self, forKey: .libraryRefreshCooldownMinutes)
             ?? Self.defaultLibraryRefreshCooldownMinutes
         libraryRefreshCooldownMinutes = Self.libraryRefreshCooldownChoices.contains(cooldown)
@@ -152,6 +161,7 @@ public struct DeveloperSettings: Equatable, Sendable, Codable {
         try container.encode(negotiateLocalPS5, forKey: .negotiateLocalPS5)
         try container.encode(negotiatePSNow, forKey: .negotiatePSNow)
         try container.encode(negotiatePSCloud, forKey: .negotiatePSCloud)
+        try container.encode(testBandwidthLocalPS5, forKey: .testBandwidthLocalPS5)
         try container.encode(libraryRefreshCooldownMinutes, forKey: .libraryRefreshCooldownMinutes)
     }
 

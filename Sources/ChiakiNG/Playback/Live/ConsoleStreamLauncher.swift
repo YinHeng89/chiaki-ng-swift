@@ -196,10 +196,13 @@ final class ConsoleStreamLauncher {
         @Dependency(\.settings) var settings
         let takion = (try? await settings.load(ConsoleTakionVersions.self))?.version(for: target.hardwareID)
             ?? ConsoleTakionVersions.automatic
+        let bandwidthTest = (try? await settings.load(ConsoleBandwidthTests.self))?
+            .testsBandwidth(for: target.hardwareID) ?? true
         return await NativeStreamDiagnostics.run(
             player: player.native,
             relay: diagnostics,
-            consoleTakion: (takion, target.ps5)
+            consoleTakion: (takion, target.ps5),
+            consoleBandwidthTest: bandwidthTest
         ) {
             await session.run(rest: true) { done in
                 player.native.startConsole(

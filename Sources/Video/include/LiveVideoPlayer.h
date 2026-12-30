@@ -98,6 +98,7 @@ typedef struct {
                             localPS5:(BOOL)localPS5
                                psNow:(BOOL)psNow
                              psCloud:(BOOL)psCloud;
+- (void)setBandwidthTestLocalPS5:(BOOL)enabled;
 - (void)setPortGuessingForced:(BOOL)forced count:(uint32_t)count;
 - (NSArray<NSData *> *)takeAPICaptures;
 @property(nonatomic, copy, nullable) void (^firstFramePresentedHandler)(void);

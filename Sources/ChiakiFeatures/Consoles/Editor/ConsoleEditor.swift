@@ -6,15 +6,17 @@ import PlatformUI
 import SwiftUI
 
 /// The console editor sheet: rename the console, change its local address, set it to connect at launch,
-/// forget its saved login PIN, pick the Takion version it streams with, delete it, or save the draft.
+/// forget its saved login PIN, pick the Takion version it streams with, turn its bandwidth test on or off,
+/// delete it, or save the draft.
 public struct ConsoleEditor: View {
     /// Routes controller moves to the handler this sheet registers.
     @Environment(\.menuNavigator) var navigator
     /// A controller focus stop of the editor.
     public enum Field: Hashable {
         /// The Close button, the name and address fields, the connect-at-launch toggle, the Forget PIN
-        /// button, the Takion version picker, and the Delete, Cancel and Save buttons.
-        case close, name, address, connectAtLaunch, forgetLoginPIN, takionVersion, delete, cancel, save
+        /// button, the Takion version picker, the bandwidth test toggle, and the Delete, Cancel and Save buttons.
+        case close, name, address, connectAtLaunch, forgetLoginPIN, takionVersion, testBandwidth
+        case delete, cancel, save
     }
     /// The focused stop.
     @MenuFocusState var focusedField: Field?
@@ -33,6 +35,8 @@ public struct ConsoleEditor: View {
     public let connectAtLaunchChanged: (Bool) -> Void
     /// Reports a change of the Takion version; automatic lets the build choose.
     public var takionVersionChanged: (UInt32) -> Void = { _ in }
+    /// Reports a change of the bandwidth test toggle.
+    public var testBandwidthChanged: (Bool) -> Void = { _ in }
     /// Marks the saved login PIN to be forgotten on save.
     public let forgetLoginPIN: () -> Void
     /// Closes the editor without saving.
@@ -50,41 +54,54 @@ public struct ConsoleEditor: View {
         if screenLayout.isCompact {
             VStack(alignment: .leading, spacing: 14) {
                 heading
-                ScrollViewReader { proxy in
-                    ScrollView(.vertical) {
-                        VStack(alignment: .leading, spacing: 16) {
-                            identity
-                            connections
-                            launch
-                            streaming
-                            details
-                        }
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                    // A controller's moves bring the focused row into view
-                    .onChange(of: focusedField) { _, field in
-                        guard inputMode == .controller, let field, column.contains(field) else {
-                            return
-                        }
-                        withAnimation(AppMotion.animation(reduced: reduceMotion)) {
-                            proxy.scrollTo(field, anchor: .center)
-                        }
-                    }
-                }
+                scrollingSections(spacing: 16)
                 actions
             }
             .padding(18)
         } else {
-            VStack(alignment: .leading, spacing: 24) {
-                heading
-                identity
-                connections
-                launch
-                streaming
-                details
-                actions
+            // The card hugs its sections, and scrolls them only when the window is too short for all of them, so
+            // no row is squeezed under its neighbour
+            ViewThatFits(in: .vertical) {
+                VStack(alignment: .leading, spacing: 24) {
+                    heading
+                    sections(spacing: 24)
+                    actions
+                }
+                VStack(alignment: .leading, spacing: 24) {
+                    heading
+                    scrollingSections(spacing: 24)
+                    actions
+                }
             }
             .padding(30)
+        }
+    }
+
+    private func sections(spacing: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            identity
+            connections
+            launch
+            streaming
+            details
+        }
+    }
+
+    private func scrollingSections(spacing: CGFloat) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                sections(spacing: spacing)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            // A controller's moves bring the focused row into view
+            .onChange(of: focusedField) { _, field in
+                guard inputMode == .controller, let field, column.contains(field) else {
+                    return
+                }
+                withAnimation(AppMotion.animation(reduced: reduceMotion)) {
+                    proxy.scrollTo(field, anchor: .center)
+                }
+            }
         }
     }
 
@@ -311,7 +328,7 @@ public struct ConsoleEditor: View {
         .background(.white.opacity(0.08), in: .rect(cornerRadius: 11))
     }
 
-    private var consoleKind: RegistrationFlow.ConsoleKind {
+    var consoleKind: RegistrationFlow.ConsoleKind {
         if draft.generation == RegistrationFlow.ConsoleKind.ps4.rawValue {
             return .ps4
         }
@@ -419,14 +436,26 @@ extension ConsoleEditor {
     }
 
     /// The vertical column of stops above the button row; Forget PIN is included only while a PIN is saved,
-    /// and the Takion version only for a console whose hardware id is known.
+    /// the Takion version only for a console whose hardware id is known, and the bandwidth test only for such a
+    /// console that is a PS5.
     public var column: [Field] {
-        (draft.loginPIN == .saved
-            ? [.close, .name, .address, .connectAtLaunch, .forgetLoginPIN]
-            : [.close, .name, .address, .connectAtLaunch])
-            + (draft.hardwareID == nil
-                ? []
-                : [.takionVersion])
+        var fields: [Field] = [.close, .name, .address, .connectAtLaunch]
+        if draft.loginPIN == .saved {
+            fields.append(.forgetLoginPIN)
+        }
+        if draft.hardwareID != nil {
+            fields.append(.takionVersion)
+        }
+        if showsBandwidthTest {
+            fields.append(.testBandwidth)
+        }
+        return fields
+    }
+
+    /// Whether the editor offers the bandwidth test, which only PS5 streams run: for a PS5 whose hardware id is
+    /// known.
+    var showsBandwidthTest: Bool {
+        draft.hardwareID != nil && consoleKind == .ps5
     }
 
     private func moveVertically(from current: Field, down: Bool) {
@@ -528,8 +557,8 @@ extension ConsoleEditor {
         return takionVersionChoices[next]
     }
 
-    /// The Streaming section: the Takion version this console streams with, kept by its hardware id, so it is
-    /// left out for a console never reached.
+    /// The Streaming section: the Takion version this console streams with and, for a PS5, whether its streams
+    /// test bandwidth, kept by its hardware id, so it is left out for a console never reached.
     @ViewBuilder public var streaming: some View {
         if draft.hardwareID != nil {
             streamingSection
@@ -538,46 +567,80 @@ extension ConsoleEditor {
 
     private var streamingSection: some View {
         editorSection(.consolesEditorStreaming) {
-            VStack(alignment: .leading, spacing: 4) {
-                editorRow(.consolesEditorTakionVersion) {
-                    Picker(selection: Binding(
-                        get: { draft.takionVersion },
-                        set: { takionVersionChanged($0) }
-                    )) {
-                        ForEach(Self.takionVersionChoices, id: \.self) { version in
-                            Text(Self.takionVersionTitle(version)).tag(version)
-                        }
-                    } label: {
-                        Text(.consolesEditorTakionVersion)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .fixedSize()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .menuFocusable()
-                    .focusEffectDisabled()
-                    .menuFocusBinding($focusedField, equals: .takionVersion)
-                    .onMenuKeyPress(keys: [.return, .space], phases: .down) { _ in
-                        let next = Self.takionVersion(after: draft.takionVersion, forward: true)
-                        takionVersionChanged(next == draft.takionVersion
-                            ? ConsoleTakionVersions.automatic
-                            : next)
-                        return .handled
-                    }
-                    .environment(\.menuItemFocused, focusedField == .takionVersion)
-                    .id(Field.takionVersion)
+            VStack(alignment: .leading, spacing: 0) {
+                takionVersionRow
+                if showsBandwidthTest {
+                    testBandwidthRow
                 }
-                Text(.consolesEditorTakionVersionDetail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(12)
-            .overlay {
-                if inputMode.shows(focusedField == .takionVersion) {
-                    RoundedRectangle(cornerRadius: 14)
-                        .strokeBorder(Palette.accent, lineWidth: 2)
+        }
+    }
+
+    private var testBandwidthRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(.consolesEditorTestBandwidth, isOn: Binding(
+                get: { draft.testBandwidth },
+                set: { testBandwidthChanged($0) }
+            ))
+            .toggleStyle(AccentCheckboxToggleStyle(focusable: false))
+            .menuFocusable()
+            .menuFocusBinding($focusedField, equals: .testBandwidth)
+            .focusEffectDisabled()
+            .onMenuKeyPress(keys: [.return, .space], phases: .down) { _ in
+                testBandwidthChanged(!draft.testBandwidth)
+                return .handled
+            }
+            .environment(\.menuItemFocused, focusedField == .testBandwidth)
+            .id(Field.testBandwidth)
+            Text(.consolesEditorTestBandwidthDetail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 23)
+        }
+        .padding(12)
+    }
+
+    private var takionVersionRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            editorRow(.consolesEditorTakionVersion) {
+                Picker(selection: Binding(
+                    get: { draft.takionVersion },
+                    set: { takionVersionChanged($0) }
+                )) {
+                    ForEach(Self.takionVersionChoices, id: \.self) { version in
+                        Text(Self.takionVersionTitle(version)).tag(version)
+                    }
+                } label: {
+                    Text(.consolesEditorTakionVersion)
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .menuFocusable()
+                .focusEffectDisabled()
+                .menuFocusBinding($focusedField, equals: .takionVersion)
+                .onMenuKeyPress(keys: [.return, .space], phases: .down) { _ in
+                    let next = Self.takionVersion(after: draft.takionVersion, forward: true)
+                    takionVersionChanged(next == draft.takionVersion
+                        ? ConsoleTakionVersions.automatic
+                        : next)
+                    return .handled
+                }
+                .environment(\.menuItemFocused, focusedField == .takionVersion)
+                .id(Field.takionVersion)
+            }
+            Text(.consolesEditorTakionVersionDetail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .overlay {
+            if inputMode.shows(focusedField == .takionVersion) {
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(Palette.accent, lineWidth: 2)
             }
         }
     }
@@ -650,6 +713,9 @@ public struct ConsoleEditorModal: View {
                     },
                     takionVersionChanged: {
                         store.send(.view(.setTakionVersion($0)))
+                    },
+                    testBandwidthChanged: {
+                        store.send(.view(.setTestBandwidth($0)))
                     },
                     forgetLoginPIN: {
                         store.send(.view(.forgetLoginPIN))

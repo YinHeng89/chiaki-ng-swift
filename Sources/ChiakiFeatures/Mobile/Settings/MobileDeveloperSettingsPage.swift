@@ -245,6 +245,13 @@ struct MobileDeveloperSettingsPage: View {
                         detail: target.title,
                         isOn: $takion.draft[negotiation: target]
                     )
+                    if target == .localPS5 {
+                        MobileToggleRow(
+                            .mobileDeveloperTestBandwidth,
+                            detail: target.title,
+                            isOn: $takion.draft.testBandwidthLocalPS5
+                        )
+                    }
                 }
             }
         }

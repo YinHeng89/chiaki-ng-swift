@@ -1442,6 +1442,9 @@ static constexpr NSUInteger CNPictureChecksNeeded = 3;
   _takion.ps_now.negotiate = psNow;
   _takion.ps_cloud.negotiate = psCloud;
 }
+- (void)setBandwidthTestLocalPS5:(BOOL)enabled {
+  _takion.local_ps5.test_bandwidth = enabled;
+}
 - (void)setPortGuessingForced:(BOOL)forced count:(uint32_t)count {
   _portGuessingForced = forced;
   _portGuessCount = count;

@@ -124,6 +124,8 @@ extension ConsolesClient {
         if let hardware = try repositories.consoles.hardwareID(of: console) {
             options.takionVersion = try repositories.settings.value(SettingKeys.consoleTakion)
                 .version(for: hardware)
+            options.testBandwidth = try repositories.settings.value(SettingKeys.consoleBandwidthTest)
+                .testsBandwidth(for: hardware)
         }
         return options
     }
@@ -156,6 +158,34 @@ extension ConsolesClient {
         return nil
     }
 
+    private static func saveBandwidthTest(of draft: ConsoleDraft, through service: AccountService) async
+        -> ConsoleEditFailure? {
+        guard let hardware = draft.hardwareID else {
+            return nil
+        }
+        do {
+            let settings = try await service.storage().settings
+            let saved = try settings.value(SettingKeys.consoleBandwidthTest)
+            let changed = saved.setting(draft.testBandwidth, forHex: hardware)
+            guard changed != saved else {
+                return nil
+            }
+            try settings.save(changed, for: SettingKeys.consoleBandwidthTest)
+        } catch {
+            return .saveFailed
+        }
+        @Dependency(\.logger) var logger
+        await logger.log(.diagnostic(
+            .app,
+            .info,
+            "Console \(LogFormat.idPrefix(draft.id)) bandwidth test turned "
+                + (draft.testBandwidth
+                    ? "on"
+                    : "off")
+        ))
+        return nil
+    }
+
     private static func save(
         _ draft: ConsoleDraft,
         through service: AccountService
@@ -170,7 +200,15 @@ extension ConsolesClient {
                         + "from before the edit"
                 ))
             }
-            return takion
+            let bandwidth = await saveBandwidthTest(of: draft, through: service)
+            if bandwidth != nil {
+                @Dependency(\.logger) var logger
+                await logger.log(.consoleWarning(
+                    "Saving console \(LogFormat.idPrefix(draft.id))'s bandwidth test setting failed; it keeps the "
+                        + "setting from before the edit"
+                ))
+            }
+            return takion ?? bandwidth
         }
         @Dependency(\.logger) var logger
         await logger.log(.consoleWarning(

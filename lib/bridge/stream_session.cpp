@@ -638,6 +638,7 @@ auto StreamSession::developer_of(const TakionTuning& takion, MediaOff media)
     tuning.protocol_version = takion.version;
   }
   tuning.negotiate_protocol_version = takion.negotiate;
+  tuning.test_bandwidth = takion.test_bandwidth;
   tuning.disable_audio = media.audio;
   tuning.disable_video = media.video;
   return DeveloperTuning::create(tuning);

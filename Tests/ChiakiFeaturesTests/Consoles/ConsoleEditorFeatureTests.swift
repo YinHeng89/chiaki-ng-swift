@@ -68,6 +68,57 @@ import Testing
         #expect(saved.value?.takionVersion == 20)
     }
 
+    @Test func theEditorLoadsTheBandwidthTestAndSavesItTurnedOff() async {
+        let saved = LockIsolated<ConsoleDraft?>(nil)
+        let store = store(options: .success(ConsoleLaunchOptions(testBandwidth: true))) {
+            saved.setValue($0)
+            return nil
+        }
+        let draft = draft
+        await store.send(.edit(draft)) {
+            $0.flow = .loading(operation(0), draft)
+        }
+        var loaded = draft
+        await store.receive(.optionsLoaded(
+            operation(0),
+            .success(ConsoleLaunchOptions(testBandwidth: true))
+        )) {
+            $0.flow = .editing(loaded)
+        }
+        loaded.testBandwidth = false
+        await store.send(.view(.setTestBandwidth(false))) {
+            $0.flow = .editing(loaded)
+        }
+        await store.send(.view(.confirm)) {
+            $0.flow = .saving(operation(1), loaded)
+        }
+        await store.receive(.finished(operation(1), nil)) {
+            $0.flow = .closed
+        }
+        await store.receive(.delegate(.changed))
+        await store.receive(.delegate(.closed))
+        #expect(saved.value?.testBandwidth == false)
+    }
+
+    @Test func onlyAKnownPS5OffersTheBandwidthTest() {
+        func column(generation: String, hardwareID: String?) -> [ConsoleEditor.Field] {
+            ConsoleEditor(
+                draft: ConsoleDraft(
+                    id: console, name: "Den", address: "192.0.2.5", generation: generation,
+                    remoteAvailable: false, hardwareID: hardwareID
+                ),
+                nameChanged: { _ in }, addressChanged: { _ in }, connectAtLaunchChanged: { _ in },
+                forgetLoginPIN: {}, cancel: {}, save: {}, delete: {}
+            ).column
+        }
+        #expect(column(generation: "PS5", hardwareID: "aabbccddeeff").suffix(2) == [
+            .takionVersion,
+            .testBandwidth
+        ])
+        #expect(column(generation: "PS4", hardwareID: "aabbccddeeff").last == .takionVersion)
+        #expect(!column(generation: "PS5", hardwareID: nil).contains(.testBandwidth))
+    }
+
     @Test func leftAndRightStepThroughTheTakionVersionsAndStopAtTheEnds() {
         #expect(ConsoleEditor.takionVersion(after: 0, forward: true) == 12)
         #expect(ConsoleEditor.takionVersion(after: 12, forward: false) == 0)

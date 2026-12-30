@@ -64,6 +64,9 @@ public struct ConsoleEditorFeature {
             /// Changes the Takion version the console streams with; automatic lets the build choose.
             case setTakionVersion(UInt32)
 
+            /// Turns the bandwidth test before the console's PS5 streams on or off.
+            case setTestBandwidth(Bool)
+
             /// Asks to delete the console being edited.
             case delete
 
@@ -153,6 +156,10 @@ public struct ConsoleEditorFeature {
         case .setTakionVersion(let version):
             state.flow.edit {
                 $0.takionVersion = version
+            }
+        case .setTestBandwidth(let enabled):
+            state.flow.edit {
+                $0.testBandwidth = enabled
             }
         case .forgetLoginPIN:
             state.flow.edit {

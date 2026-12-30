@@ -183,6 +183,11 @@ public struct DeveloperSettingsView: View {
                     SettingsRow(.settingsDeveloperNegotiateVersion) {
                         Toggle(.settingsDeveloperNegotiateVersion, isOn: $store.draft[negotiation: target])
                     }
+                    if target == .localPS5 {
+                        SettingsRow(.settingsDeveloperTestBandwidth) {
+                            Toggle(.settingsDeveloperTestBandwidth, isOn: $store.draft.testBandwidthLocalPS5)
+                        }
+                    }
                 }
             }
             if CloudBuild.included {

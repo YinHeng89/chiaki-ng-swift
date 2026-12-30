@@ -70,6 +70,8 @@ import Foundation
     ///   - relay: Where core diagnostic lines are sent.
     ///   - consoleTakion: The Takion version a console stream's own console editor chose, which replaces the
     ///     developer version for its generation; ``ConsoleTakionVersions/automatic`` or `nil` keeps it.
+    ///   - consoleBandwidthTest: Whether a console stream's own console editor leaves the bandwidth test on; the
+    ///     test runs only when the developer switch is on too.
     ///   - operation: The stream attempt to run.
     /// - Returns: The operation's result.
     /// - Throws: Any error thrown by the operation, after diagnostics are flushed.
@@ -77,6 +79,7 @@ import Foundation
         player: CNLiveVideoPlayer,
         relay: CoreDiagnosticRelay = CoreDiagnosticRelay(.live),
         consoleTakion: (version: UInt32, ps5: Bool)? = nil,
+        consoleBandwidthTest: Bool = true,
         operation: @MainActor () async throws -> Value
     ) async rethrows -> Value {
         @Dependency(\.logSettings) var logSettings
@@ -105,6 +108,12 @@ import Foundation
             psNow: developer.negotiatePSNow,
             psCloud: developer.negotiatePSCloud
         )
+        let testBandwidth = developer.testBandwidthLocalPS5 && consoleBandwidthTest
+        player.setBandwidthTestLocalPS5(testBandwidth)
+        if !testBandwidth, consoleTakion?.ps5 == true {
+            @Dependency(\.logger) var logger
+            await logger.log(.diagnostic(.app, .info, "Bandwidth test turned off for this stream"))
+        }
         let monitor = Task { @MainActor in
             while !Task.isCancelled {
                 await drain(player, relay: relay)

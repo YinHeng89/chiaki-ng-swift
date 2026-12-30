@@ -4143,6 +4143,40 @@
         }
       }
     },
+    "consoles.editor.testBandwidth" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test bandwidth"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试带宽"
+          }
+        }
+      }
+    },
+    "consoles.editor.testBandwidthDetail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Before each stream, checks how fast the connection to this console is and starts at a lower bitrate if it is clearly too slow. Turn off if streams to this console fail to start."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次串流前检测与此主机的连接速度，如果明显过慢，则以较低的码率开始。如果串流到此主机无法启动，请关闭此项。"
+          }
+        }
+      }
+    },
     "consoles.editor.title" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13694,6 +13728,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Takion 版本"
+          }
+        }
+      }
+    },
+    "mobile.developer.testBandwidth" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test Bandwidth"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试带宽"
           }
         }
       }
@@ -36340,6 +36391,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Takion 版本"
+          }
+        }
+      }
+    },
+    "settings.developer.testBandwidth" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test bandwidth"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试带宽"
           }
         }
       }

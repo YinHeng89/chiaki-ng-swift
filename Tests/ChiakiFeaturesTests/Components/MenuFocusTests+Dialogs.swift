@@ -47,6 +47,7 @@ extension MenuFocusTests {
         toggled: LockIsolated<[Bool]>,
         forgotten: LockIsolated<Int>,
         takion: LockIsolated<[UInt32]> = LockIsolated([]),
+        bandwidth: LockIsolated<[Bool]> = LockIsolated([]),
         width: CGFloat = 700,
         layout: ScreenLayout = ScreenLayout()
     ) -> MenuFocusHarness {
@@ -63,6 +64,11 @@ extension MenuFocusTests {
                 takionVersionChanged: { version in
                     takion.withValue {
                         $0.append(version)
+                    }
+                },
+                testBandwidthChanged: { enabled in
+                    bandwidth.withValue {
+                        $0.append(enabled)
                     }
                 },
                 forgetLoginPIN: {
@@ -193,6 +199,34 @@ extension MenuFocusTests {
         await harness.send(.down)
         await harness.send(.left)
         #expect(takion.value == [19, 12])
+    }
+
+    @Test func consoleEditorTogglesTheBandwidthTestBelowTheTakionVersion() async {
+        let draft = ConsoleDraft(
+            id: UUID(),
+            name: "Living room",
+            address: "192.168.1.50",
+            generation: "PS5",
+            remoteAvailable: false,
+            hardwareID: "aabbccddeeff"
+        )
+        let bandwidth = LockIsolated<[Bool]>([])
+        let harness = consoleEditorHarness(
+            draft, toggled: LockIsolated([]), forgotten: LockIsolated(0), bandwidth: bandwidth
+        )
+        defer {
+            harness.close()
+        }
+        await harness.open()
+        await harness.pause(200)
+        await harness.send([.down, .down, .down])
+        let takionFrame = harness.focusedFrame
+        await harness.send(.down)
+        #expect(harness.focusedFrame.minY != takionFrame.minY)
+        await harness.send(.confirm)
+        #expect(bandwidth.value == [false])
+        await harness.send(.up)
+        #expect(harness.focusedFrame == takionFrame)
     }
 
     @Test func consoleEditorReachesForgetPINBetweenTheToggleAndActions() async {

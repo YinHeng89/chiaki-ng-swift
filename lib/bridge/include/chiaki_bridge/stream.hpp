@@ -83,6 +83,7 @@ struct PictureSetup {
 struct TakionTuning {
   std::uint32_t version{};
   bool negotiate{};
+  bool test_bandwidth{true};
 };
 
 struct TakionSetup {

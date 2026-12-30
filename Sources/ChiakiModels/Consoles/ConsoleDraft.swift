@@ -32,6 +32,9 @@ public struct ConsoleDraft: Hashable, Sendable {
     /// The Takion version the console streams with, or ``ConsoleTakionVersions/automatic``.
     public var takionVersion: UInt32
 
+    /// Whether PS5 streams to the console test the connection's bandwidth before they start.
+    public var testBandwidth: Bool
+
     /// Describes a draft.
     ///
     /// - Parameters:
@@ -44,6 +47,7 @@ public struct ConsoleDraft: Hashable, Sendable {
     ///   - connectAtLaunch: Whether to connect at launch.
     ///   - loginPIN: Whether a login PIN is saved.
     ///   - takionVersion: The Takion version the console streams with.
+    ///   - testBandwidth: Whether streams test the connection's bandwidth.
     public init(
         id: UUID,
         name: String,
@@ -53,7 +57,8 @@ public struct ConsoleDraft: Hashable, Sendable {
         hardwareID: String?,
         connectAtLaunch: Bool = false,
         loginPIN: ConsoleLoginPIN = .none,
-        takionVersion: UInt32 = ConsoleTakionVersions.automatic
+        takionVersion: UInt32 = ConsoleTakionVersions.automatic,
+        testBandwidth: Bool = true
     ) {
         self.id = id
         self.name = name
@@ -64,6 +69,7 @@ public struct ConsoleDraft: Hashable, Sendable {
         self.connectAtLaunch = connectAtLaunch
         self.loginPIN = loginPIN
         self.takionVersion = takionVersion
+        self.testBandwidth = testBandwidth
     }
 
     /// The trimmed name, when it is not empty and not too long.
@@ -89,7 +95,7 @@ public struct ConsoleDraft: Hashable, Sendable {
     ///
     /// - Parameter options: The console's saved launch options.
     /// - Returns: The draft showing whether the console connects at launch, whether a login PIN is saved and
-    ///   the Takion version it streams with.
+    ///   the Takion version it streams with and whether it tests bandwidth.
     public func applying(_ options: ConsoleLaunchOptions) -> ConsoleDraft {
         var draft = self
         draft.connectAtLaunch = options.connectAtLaunch
@@ -97,6 +103,7 @@ public struct ConsoleDraft: Hashable, Sendable {
             ? .saved
             : .none
         draft.takionVersion = options.takionVersion
+        draft.testBandwidth = options.testBandwidth
         return draft
     }
 }

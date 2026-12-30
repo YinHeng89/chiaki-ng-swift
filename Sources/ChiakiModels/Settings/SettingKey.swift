@@ -66,6 +66,14 @@ public enum SettingKeys {
         $0.normalized()
     }
 
+    /// The consoles whose streams skip the bandwidth test.
+    public static let consoleBandwidthTest = SettingKey(
+        name: "console.bandwidthTest.v1",
+        defaultValue: ConsoleBandwidthTests()
+    ) {
+        $0.normalized()
+    }
+
     /// The internet connection settings.
     public static let internetConnection = SettingKey(
         name: "internet.connection.v1",
