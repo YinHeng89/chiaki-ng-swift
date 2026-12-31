@@ -20,6 +20,8 @@ final class RumbleDriver {
         private let phoneRumble: PhoneRumble
     #endif
     private var postedPlayerOne = RumbleEngine.PlayerOne()
+    /// How many times player one's controller feedback was reset, passed to the engine with player one's state.
+    private var feedbackResets = 0
     private var postedSeats: [UInt8: RumbleEngine.Seat] = [:]
     private var postedSeatsActive = false
 
@@ -93,6 +95,12 @@ final class RumbleDriver {
         }
     }
 
+    /// Notes that player one's controller feedback was reset, so the console's last trigger effects go out again
+    /// once the engine has player one's next state and the stream has input.
+    func noteFeedbackReset() {
+        feedbackResets &+= 1
+    }
+
     /// Stops the haptic rumble once haptics no longer play over the rumble motors.
     ///
     /// - Parameter device: Player one's controller.
@@ -158,7 +166,13 @@ final class RumbleDriver {
         route: CNHapticRoute,
         active: Bool
     ) -> Int {
-        follow(RumbleEngine.PlayerOne(device: device, preferences: preferences, route: route, active: active))
+        follow(RumbleEngine.PlayerOne(
+            device: device,
+            preferences: preferences,
+            route: route,
+            active: active,
+            feedbackResets: feedbackResets
+        ))
         return engine.sentUpdates.exchange(0, ordering: .relaxed)
     }
 
@@ -174,7 +188,8 @@ final class RumbleDriver {
             device: device,
             preferences: preferences,
             route: postedPlayerOne.route,
-            active: active
+            active: active,
+            feedbackResets: feedbackResets
         ))
     }
 
@@ -252,6 +267,8 @@ actor RumbleEngine {
         var route = CNHapticRoute.none
         /// Whether the stream has input.
         var active = false
+        /// How many times its feedback was reset; a change sends the console's last trigger effects again.
+        var feedbackResets = 0
     }
 
     /// A couch seat's controller and preferences, as far as its feedback needs them.
@@ -282,6 +299,11 @@ actor RumbleEngine {
     /// The controller whose rumble last moved to the phone, so the move is logged once per controller.
     private var phoneRumbleDevice: UInt32?
     private var consoleTriggers: [UInt32: [UInt8]] = [:]
+    /// The console's last feedback for player one that set its trigger effects, kept while the stream lacks
+    /// input too.
+    private var lastPlayerOneTriggers: Data?
+    /// Whether ``lastPlayerOneTriggers`` goes to player one's controller again on the next tick it has input.
+    private var replaysPlayerOneFeedback = false
     private var playerOne = PlayerOne()
     private var seats: [UInt8: Seat] = [:]
     private var seatsActive = false
@@ -336,6 +358,11 @@ actor RumbleEngine {
     ///
     /// - Parameter next: Where player one's feedback now goes.
     func follow(_ next: PlayerOne) {
+        // The console sends a trigger effect only when it changes, so one reset on the controller stays off until
+        // it is sent again, to the controller and once the stream has input as this state says
+        if next.feedbackResets != playerOne.feedbackResets {
+            replaysPlayerOneFeedback = true
+        }
         playerOne = next
     }
 
@@ -421,11 +448,26 @@ actor RumbleEngine {
     }
 
     private func forwardPlayerOneFeedback() {
-        guard let packet = console.player.controllerFeedback(), playerOne.active,
-              let device = playerOne.device else {
+        let taken = console.player.controllerFeedback()
+        if let taken, Self.setsTriggers(taken) {
+            lastPlayerOneTriggers = taken
+        }
+        guard playerOne.active, let device = playerOne.device else {
             return
         }
-        forward(packet, to: device.id, preferences: playerOne.preferences)
+        let replays = replaysPlayerOneFeedback
+        replaysPlayerOneFeedback = false
+        if replays, let last = lastPlayerOneTriggers, taken.map(Self.setsTriggers) != true {
+            forward(last, to: device.id, preferences: playerOne.preferences)
+        }
+        if let taken {
+            forward(taken, to: device.id, preferences: playerOne.preferences)
+        }
+    }
+
+    /// Whether a feedback packet from the console sets the trigger effects.
+    private static func setsTriggers(_ packet: Data) -> Bool {
+        packet.count == 279 && packet[packet.startIndex] & 2 != 0
     }
 
     private func drainPlayerOne() -> Int {

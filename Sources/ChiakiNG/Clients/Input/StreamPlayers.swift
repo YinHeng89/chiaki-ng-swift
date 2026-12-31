@@ -303,6 +303,20 @@ final class StreamPlayers {
         syncLights()
     }
 
+    /// Sets player one's haptics and trigger effects up again while the stream has input.
+    ///
+    /// On a Mac the DualSense stops playing haptics when the app comes to the front or another app does, over
+    /// USB and Bluetooth alike, while background controller input keeps the stream's input. It plays none again
+    /// until they are set up again, so the input sets them up again each time.
+    func renewFeedback() {
+        guard phase == .active else {
+            return
+        }
+        playerOne.renewFeedback { [weak self] in
+            self?.configureFeedback()
+        }
+    }
+
     /// Routes player one's haptics for the current phase.
     func configureFeedback() {
         playerOne.configureFeedback(hasInput: phase == .active) { [weak self] in

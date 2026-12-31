@@ -128,6 +128,8 @@ final class HapticRouter {
         }
         route = .none
         rumble.silence()
+        // The reset turned the console's trigger effects off, so they go out again once the stream has input
+        rumble.noteFeedbackReset()
     }
 
     /// Plays player one's haptics where its preferences ask.

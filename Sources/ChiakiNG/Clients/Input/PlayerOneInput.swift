@@ -170,6 +170,12 @@ final class PlayerOneInput {
         haptics.clear(device: controller.device, preferences: controller.preferences)
     }
 
+    /// Sets player one's haptics and trigger effects up again, for a controller whose feedback the system reset.
+    func renewFeedback(reconfigure: @escaping @MainActor () -> Void) {
+        clearFeedback()
+        configureFeedback(hasInput: true, reconfigure: reconfigure)
+    }
+
     /// Takes the controller out of waveform mode when the stream ends.
     func endFeedback() {
         haptics.releaseWaveform()

@@ -2,6 +2,7 @@ import CInput
 import ChiakiFeatures
 import ChiakiModels
 import Foundation
+import MenuFocus
 import PlatformUI
 import Video
 
@@ -158,6 +159,9 @@ final class StreamInputSession {
     private final class StreamInputPoller {
         private let environment: InputEnvironment
         private let players: StreamPlayers
+        /// Whether the app was active at the last poll, to see the app come to the front or leave it while the
+        /// stream keeps its input.
+        private var appActive = PlaybackWindowControl.isApplicationActive
 
         /// Creates the poller of a stream's players.
         ///
@@ -181,9 +185,15 @@ final class StreamInputSession {
             let next: StreamInputPhase = focused
                 ? .active
                 : .suspended
+            let active = PlaybackWindowControl.isApplicationActive
             if next != players.phase {
                 players.change(to: next)
+            } else if active != appActive {
+                #if os(macOS)
+                    players.renewFeedback()
+                #endif
             }
+            appActive = active
             if players.playerOne.checkHealth(phase: players.phase) {
                 players.refreshDevice()
                 players.playerOne.logFeedbackCounters()
