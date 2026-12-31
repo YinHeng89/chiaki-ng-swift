@@ -647,16 +647,22 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
 /// screen with V-Sync that wait added about 10 ms to every frame at 15 Mbit/s, and at 250 Mbit/s
 /// up to half the frames were replaced while they waited. With a spare the wait went at 15 Mbit/s,
 /// and at 250 Mbit/s frames still waited about as long but none were replaced. At 120 Hz a drawable
-/// comes back soon enough for the spare to change nothing. Paced to the display link one drawable
-/// is asked for per refresh, so two do. Only on the render queue, where drawables are asked for, or
-/// before any are.
+/// comes back soon enough for the spare to change nothing. Without V-Sync in a window the spare
+/// costs time instead: the system shows the window's frames in order, so a spare lets a second
+/// finished frame wait behind the first, and at 60 Hz every frame reached the screen about 25 ms
+/// later, with none replaced on two. Full screen keeps it, since a 30 fps game's new pictures and
+/// their repeats arrive close together and two then left frames waiting and replaced. Paced to the
+/// display link one drawable is asked for per refresh, so two do. Only on the render queue, where
+/// drawables are asked for, or before any are.
 - (void)matchDrawablesToMode {
   NSUInteger drawables = 2;
 #if TARGET_OS_OSX
   {
     const std::lock_guard lock(_lock);
-    if (_presentationMode.load(std::memory_order_relaxed) != CNPresentationModePaced &&
-        _displayLink == nil) {
+    const auto mode = _presentationMode.load(std::memory_order_relaxed);
+    const BOOL windowedWithoutSync =
+        mode == CNPresentationModeImmediate && _windowed.load(std::memory_order_relaxed);
+    if (mode != CNPresentationModePaced && _displayLink == nil && !windowedWithoutSync) {
       drawables = 3;
     }
   }
@@ -1047,8 +1053,13 @@ using TextureCache = Owned<CVMetalTextureCacheRef>;
 
 - (void)noteWindowed {
   NSWindow *window = self.window;
-  _windowed.store(window && (window.styleMask & NSWindowStyleMaskFullScreen) == 0,
-                  std::memory_order_relaxed);
+  const bool windowed = window && (window.styleMask & NSWindowStyleMaskFullScreen) == 0;
+  if (_windowed.exchange(windowed, std::memory_order_relaxed) != windowed) {
+    // Without V-Sync a window gets one drawable fewer than full screen
+    dispatch_async(_renderQueue, ^{
+      [self matchDrawablesToMode];
+    });
+  }
 }
 
 - (void)updateTrackingAreas {
